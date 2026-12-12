@@ -1,0 +1,885 @@
+import * as T from 'three'
+import { isSeries } from '../../shared/museum'
+import type { Subject } from './chamber'
+import { World } from './world'
+import { OPPOSITE, type Gate, type Tour } from './labyrinth'
+import { placeSound, ringWork } from '../sound'
+import { postcard } from './postcard'
+import {
+  APOTHEM,
+  EYE,
+  HANG,
+  INTERVAL,
+  THRESHOLD,
+  axisOf,
+  arrival,
+  bridgeView,
+  lateral,
+  limitStep,
+  gatePoint,
+  along,
+  depth,
+  nearest,
+  heading,
+  bridgeAt,
+  sightline,
+  direction,
+  mount,
+  origin,
+  smooth,
+  wrap,
+  type Pose,
+} from './plan'
+
+export type Guide = {
+  composing: () => boolean
+  ready: () => void
+  lost: () => void
+  focus: (index: number | null) => void
+  inspect: (index: number) => void
+  gate: (step: Gate) => void
+  hover: (target: Subject | null) => void
+  orient: (yaw: number, facing?: Gate) => void
+  mouseMode: (active: boolean) => void
+}
+
+type Flight = {
+  start?: number
+  duration: number
+  from: Pose
+  to: Pose
+  after?: () => void
+  curve?: (t: number) => Pose
+  ease?: (t: number) => number
+}
+type Pointer = {
+  id: number
+  x: number
+  y: number
+  yaw: number
+  pitch: number
+  moved: boolean
+  lastX: number
+  lastY: number
+  lastTime: number
+  vx: number
+  vy: number
+}
+
+export class Visitor {
+  private camera = new T.PerspectiveCamera(55, 1, 0.052, 125)
+  private renderer: T.WebGLRenderer
+  private observer: ResizeObserver
+  private ray = new T.Raycaster()
+  private pointer?: Pointer
+  private flight?: Flight
+  private pose: Pose = origin(false)
+  private keys = new Set<string>()
+  private clock = 0
+  private frame = 0
+  private timer = 0
+  private active = true
+  private paused = false
+  private pausedAt = 0
+  private current: number | null = null
+  private target = -1
+  private reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  private ready = false
+  private exiting = false
+  private room: World
+  private crossing?: Gate
+  private canvas: HTMLCanvasElement
+  private tour: Tour
+  private guide: Guide
+  private listeners = new AbortController()
+  private locked = false
+  private lockPending = false
+  private lockRequestId = 0
+  private skipFirstMove = false
+  private programmaticUnlock = false
+  private escapeGuard = false
+  private escapeHeld = false
+  stick = { x: 0, y: 0 }
+
+  private get ownsLock() {
+    return document.pointerLockElement === this.canvas
+  }
+
+  constructor(canvas: HTMLCanvasElement, tour: Tour, guide: Guide, enter = false) {
+    this.canvas = canvas
+    this.tour = tour
+    this.guide = guide
+    const context = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: true,
+      powerPreference: 'high-performance',
+    })
+    if (!context) throw new Error('WebGL 2 is unavailable')
+    this.renderer = new T.WebGLRenderer({ canvas, context })
+    this.room = this.makeRoom(enter)
+    this.pose = origin(canvas.clientWidth < canvas.clientHeight)
+    this.resize()
+    this.observer = new ResizeObserver(this.resize)
+    this.observer.observe(canvas)
+    const opts = { signal: this.listeners.signal }
+    canvas.addEventListener('pointerdown', this.onPress, opts)
+    canvas.addEventListener('pointermove', this.onDrag, opts)
+    canvas.addEventListener('pointerup', this.onRelease, opts)
+    canvas.addEventListener('pointercancel', this.onCancel, opts)
+    canvas.addEventListener('pointerleave', this.clearHover, opts)
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), opts)
+    canvas.addEventListener('wheel', this.onWheel, { ...opts, passive: false })
+    canvas.addEventListener('webglcontextlost', this.onContextLost, opts)
+    window.addEventListener('keydown', this.onKeyDown, opts)
+    window.addEventListener('keyup', this.onKeyUp, opts)
+    window.addEventListener('blur', this.onBlur, opts)
+    document.addEventListener('visibilitychange', this.onVisibilityChange, opts)
+    document.addEventListener('pointerlockchange', this.onLockChange, opts)
+    document.addEventListener('pointerlockerror', this.onLockError, opts)
+    document.addEventListener('mousemove', this.onMouseLook, opts)
+  }
+
+  private makeRoom(enter = false) {
+    const room = new World(this.tour, this.request)
+    void room.ready.then(() => {
+      if (!this.active || room !== this.room) return
+      this.ready = true
+      if (enter && !this.reduced.matches && !this.paused) this.arrive(1, true)
+      this.guide.ready()
+      this.request()
+    })
+    return room
+  }
+
+  replace(tour: Tour) {
+    const changed = tour.exhibit.id !== this.tour.exhibit.id
+    const old = this.tour
+    this.tour = tour
+    if (!changed) {
+      this.room.connect(tour)
+      // A new catalogue can alter the plan while a visitor is inside. Don't
+      // leave the camera standing in the water if a passage moved at midnight.
+      if (old.center.gates.join() !== tour.center.gates.join()) {
+        this.interrupt()
+        const gate = bridgeAt(this.pose)
+        if (this.current !== null) this.pose = this.framed(this.current)
+        else if (gate && !tour.center.gates.includes(gate)) this.pose = origin(this.camera.aspect < 1)
+      }
+      this.request()
+      return
+    }
+    this.flight = undefined
+    this.clearHover()
+    if (changed) this.select(null)
+    const side = this.crossing
+    const crossing = side && old.neighbours[side]?.id === tour.exhibit.id
+    this.crossing = undefined
+    this.room.connect(tour)
+    if (this.ready) this.guide.ready()
+    if (crossing) {
+      const shift = gatePoint(side, INTERVAL)
+      this.pose.x -= shift.x
+      this.pose.z -= shift.z
+      if (this.exiting) this.arrive(side, false)
+    } else {
+      this.exiting = false
+      this.stop()
+      if (changed) this.pose = origin(this.camera.aspect < 1)
+    }
+    this.request()
+  }
+
+  private resize = () => {
+    const w = this.canvas.clientWidth
+    const h = this.canvas.clientHeight
+    if (!w || !h) return
+    this.camera.aspect = w / h
+    this.camera.fov = T.MathUtils.clamp(
+      (2 * Math.atan(1.045 / this.camera.aspect) * 180) / Math.PI,
+      47,
+      76,
+    )
+    this.camera.updateProjectionMatrix()
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(2_300_000 / (w * h))))
+    this.renderer.setSize(w, h, false)
+    if (this.current !== null) {
+      this.flight = undefined
+      this.pose = this.framed(this.current)
+    }
+    this.request()
+  }
+
+  private framed(index: number): Pose {
+    const { width, height, angle, offset } = mount(
+      index,
+      this.tour.exhibit.works[index].ratio,
+      this.tour.center.gates,
+    )
+    const tan = Math.tan((this.camera.fov * Math.PI) / 360)
+    const fraction = this.camera.aspect < 1 ? 0.875 : 0.76
+    // Leave room beneath large portrait works for two lines of caption.
+    const vertical =
+      this.camera.aspect < 1 ? T.MathUtils.clamp(1 - 344 / this.canvas.clientHeight, 0.41, 0.55) : 0.6
+    const length =
+      Math.max(width / (tan * this.camera.aspect * fraction), height / (tan * vertical)) * 0.5
+    const dist = Math.min(APOTHEM * 1.6, length + 0.17)
+    const n = direction(angle)
+    return {
+      x: n.x * (APOTHEM - dist) - n.z * offset,
+      z: n.z * (APOTHEM - dist) + n.x * offset,
+      yaw: angle,
+      pitch: Math.atan2(HANG - EYE, dist),
+    }
+  }
+
+  private request = () => {
+    if (this.active && !this.frame && !this.paused) this.frame = requestAnimationFrame(this.draw)
+  }
+
+  private draw = (now: number) => {
+    this.frame = 0
+    clearTimeout(this.timer)
+    if (!this.active || this.paused) return
+    const dt = Math.min(0.05, (now - this.clock) * 0.001)
+    this.clock = now
+    if (this.flight) {
+      this.flight.start ??= now
+      const { start, duration, from, to, after, curve, ease } = this.flight
+      const p = duration ? Math.max(0, Math.min(1, (now - start) / duration)) : 1
+      const k = ease ? ease(p) : smooth(p)
+      this.pose = curve
+        ? curve(p)
+        : {
+            x: T.MathUtils.lerp(from.x, to.x, k),
+            z: T.MathUtils.lerp(from.z, to.z, k),
+            yaw: from.yaw + wrap(to.yaw - from.yaw) * k,
+            pitch: T.MathUtils.lerp(from.pitch, to.pitch, k),
+          }
+      if (p >= 1) {
+        this.flight = undefined
+        after?.()
+      } else this.request()
+    } else if (this.keys.size || this.stick.x || this.stick.y) {
+      const axis = (a: string, b: string) => Number(this.keys.has(a)) - Number(this.keys.has(b))
+      const dx = axis('d', 'a') + this.stick.x,
+        dy = axis('w', 's') - this.stick.y
+      this.pose.yaw += axis('arrowright', 'arrowleft') * dt * 1.35
+      const pitchAxis = axis('arrowup', 'arrowdown')
+      if (pitchAxis) {
+        this.pose.pitch = T.MathUtils.clamp(
+          this.pose.pitch + pitchAxis * dt * 0.87,
+          this.locked ? -1.12 : -1,
+          this.locked ? 1.22 : 1,
+        )
+      }
+      const step = (dt * 3.52) / Math.max(1, Math.hypot(dx, dy))
+      this.walk(dx * step, dy * step)
+      this.request()
+    }
+    this.camera.position.set(this.pose.x, EYE, this.pose.z)
+    this.camera.rotation.set(this.pose.pitch, -this.pose.yaw, 0, 'YXZ')
+    if (this.ready) {
+      const facing =
+        !this.flight && !this.crossing && !this.exiting && this.current === null
+          ? sightline(
+              this.pose,
+              { ...direction(this.pose.yaw), y: Math.tan(this.pose.pitch) },
+              this.tour.center.gates,
+              1.61,
+            )
+          : undefined
+      this.guide.orient(this.pose.yaw, facing)
+      placeSound(this.tour.exhibit.id, smooth((depth(this.pose) - 5) / 5.7))
+      this.room.setTime(this.reduced.matches ? 0 : now * 0.001)
+      this.renderer.render(this.room.scene, this.camera)
+      if (this.locked && this.ownsLock) {
+        if (!this.flight && !this.crossing && !this.exiting && !this.guide.composing()) {
+          this.updateHover(this.pickCenter()?.subject ?? null)
+        } else {
+          this.clearHover()
+        }
+      }
+      // Stop rendering entirely indoors. The moving silk needs more frames
+      // than the slow ripples of the water.
+      if (!this.frame && !this.reduced.matches && depth(this.pose) > APOTHEM && !document.hidden) {
+        const outlook = this.tour.outlook
+        const viewing =
+          outlook &&
+          along(outlook.side, this.pose) > 10 &&
+          Math.abs(wrap(this.pose.yaw - bridgeView(outlook.side, 1, outlook.piece).yaw)) < 1.32
+        this.timer = window.setTimeout(this.request, viewing ? 22 : 62)
+      }
+    }
+  }
+
+  private walk(strafe: number, advance: number) {
+    if (this.exiting) return
+    const f = direction(this.pose.yaw)
+    const next = limitStep(
+      this.pose,
+      {
+        x: this.pose.x + advance * f.x - strafe * f.z,
+        z: this.pose.z + advance * f.z + strafe * f.x,
+      },
+      this.tour.center.gates,
+    )
+    if (this.crossing) return
+    Object.assign(this.pose, next)
+    if (depth(this.pose) > INTERVAL / 2) {
+      this.crossing = nearest(this.pose)
+      this.guide.gate(this.crossing)
+    }
+  }
+
+  private select(index: number | null) {
+    if (index === this.current) return
+    this.current = index
+    if (index !== null) ringWork(this.tour.exhibit.id, index)
+    this.guide.focus(index)
+  }
+  private glide(to: Pose, duration: number, after?: () => void, ease?: (t: number) => number) {
+    this.flight = {
+      duration: this.reduced.matches ? 0 : duration,
+      from: { ...this.pose },
+      to,
+      after,
+      ease,
+    }
+    this.clearHover()
+    this.request()
+  }
+  private arrive(side: Gate, first: boolean) {
+    const series = isSeries(this.tour.exhibit)
+    const curve = arrival(this.camera.aspect < 1, side, first, series)
+    const angle = Math.abs(wrap(curve(1).yaw - curve(0).yaw))
+    this.exiting = false
+    this.pose = curve(0)
+    this.flight = {
+      duration: this.reduced.matches ? 0 : first ? 2350 : Math.max(1920, 1230 + angle * 683),
+      from: this.pose,
+      to: curve(1),
+      curve,
+    }
+    this.request()
+  }
+  private interrupt() {
+    this.flight = undefined
+    this.exiting = false
+  }
+  focus(index: number, immediate = false) {
+    if (this.crossing) return
+    this.interrupt()
+    this.stop()
+    const target = this.framed(index)
+    this.select(index)
+    if (immediate) {
+      this.pose = target
+      this.request()
+      return
+    }
+    this.returnInside(() =>
+      this.glide(target, Math.abs(wrap(this.pose.yaw - target.yaw)) > 1.9 ? 1240 : 900),
+    )
+  }
+  home() {
+    if (this.crossing) return
+    this.interrupt()
+    this.stop()
+    this.select(null)
+    this.returnInside(() => this.glide(origin(this.camera.aspect < 1), 800))
+  }
+  private returnInside(after: () => void) {
+    const gate = bridgeAt(this.pose)
+    if (!gate) {
+      after()
+      return
+    }
+    this.glide(
+      { ...this.pose, ...gatePoint(gate, THRESHOLD - 0.2), yaw: heading(OPPOSITE[gate]) },
+      850,
+      after,
+    )
+  }
+  overlook(immediate = false) {
+    if (this.crossing || !this.tour.outlook) return
+    this.interrupt()
+    this.stop()
+    this.select(null)
+    this.clearHover()
+    const { side, piece } = this.tour.outlook
+    const view = (t: number) => bridgeView(side, t, piece, this.camera.aspect)
+    const to = view(1)
+    if (immediate || this.reduced.matches) {
+      this.pose = to
+      this.request()
+    } else if (along(side, this.pose) > THRESHOLD) {
+      this.glide(to, 1300)
+    } else
+      this.returnInside(() => {
+        const from = view(0)
+        this.glide(from, 970, () => {
+          this.flight = { duration: 2130, from, to, curve: view }
+          this.request()
+        })
+      })
+  }
+  exit(side: Gate) {
+    if (this.exiting || this.crossing || !this.tour.center.gates.includes(side)) return
+    this.stop()
+    this.exiting = true
+    this.select(null)
+    const yaw = heading(side)
+    const step = (u: number, duration: number, then: () => void, ease?: (t: number) => number) => {
+      this.glide({ yaw, pitch: 0.03, ...gatePoint(side, u) }, duration, then, ease)
+    }
+    const cross = () => {
+      const home = !this.tour.neighbours[side]
+      step(
+        home ? 11.43 : INTERVAL / 2,
+        home ? 1450 : Math.max(340, (1260 * (INTERVAL / 2 - along(side, this.pose))) / 9),
+        () => {
+          this.crossing = side
+          this.guide.gate(side)
+        },
+        home ? undefined : (p) => p * p * (2 - p),
+      )
+    }
+    if (along(side, this.pose) > THRESHOLD) {
+      if (Math.abs(wrap(yaw - this.pose.yaw)) > 0.92)
+        this.glide({ ...this.pose, yaw, pitch: 0.03 }, 930, cross)
+      else cross()
+    } else this.returnInside(() => step(APOTHEM - 0.46, 920, cross))
+  }
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return
+    this.paused = paused
+    if (paused) {
+      this.pausedAt = performance.now()
+      this.setMouseMode(false)
+      this.stop()
+    } else {
+      if (this.flight?.start !== undefined) this.flight.start += performance.now() - this.pausedAt
+      this.request()
+    }
+  }
+  setMouseMode(enabled: boolean) {
+    if (enabled) {
+      if (
+        !this.active ||
+        this.paused ||
+        !this.ready ||
+        this.crossing ||
+        this.guide.composing() ||
+        this.locked ||
+        this.lockPending ||
+        typeof this.canvas.requestPointerLock !== 'function' ||
+        typeof document.exitPointerLock !== 'function'
+      )
+        return
+      const requestId = ++this.lockRequestId
+      this.lockPending = true
+      this.programmaticUnlock = false
+      try {
+        const result = this.canvas.requestPointerLock()
+        void Promise.resolve(result).catch(() => this.handleLockError(requestId))
+      } catch {
+        this.handleLockError(requestId)
+      }
+      return
+    }
+    this.releaseLock(true)
+  }
+  consumeMouseEscape() {
+    if (this.locked || this.lockPending) {
+      this.escapeGuard = false
+      this.escapeHeld = true
+      this.releaseLock(false)
+      return true
+    }
+    if (this.escapeHeld) return true
+    if (this.escapeGuard) {
+      this.escapeGuard = false
+      this.escapeHeld = true
+      return true
+    }
+    return false
+  }
+  private releaseLock(clearEscapeState: boolean) {
+    this.lockPending = false
+    this.lockRequestId++
+    if (clearEscapeState) {
+      this.escapeGuard = false
+      this.escapeHeld = false
+    }
+    if (this.ownsLock && typeof document.exitPointerLock === 'function') {
+      this.programmaticUnlock = true
+      try {
+        document.exitPointerLock()
+      } catch {
+        this.programmaticUnlock = false
+      }
+      return
+    }
+    if (this.locked) {
+      this.locked = false
+      this.skipFirstMove = false
+      this.keys.clear()
+      this.pointer = undefined
+      this.clearHover()
+      this.guide.mouseMode(false)
+      this.request()
+    }
+  }
+  private handleLockError(requestId?: number) {
+    if (requestId !== undefined && requestId !== this.lockRequestId) return
+    if (!this.lockPending) return
+    this.lockPending = false
+    this.programmaticUnlock = false
+  }
+  private onLockError = () => {
+    this.handleLockError()
+  }
+  private onLockChange = () => {
+    if (this.ownsLock) {
+      if (
+        !this.active ||
+        this.paused ||
+        !this.ready ||
+        this.guide.composing() ||
+        (!this.lockPending && !this.locked)
+      ) {
+        this.releaseLock(true)
+        return
+      }
+      if (this.locked) return
+      this.lockPending = false
+      this.locked = true
+      this.skipFirstMove = true
+      this.programmaticUnlock = false
+      this.escapeGuard = true
+      this.escapeHeld = false
+      this.interrupt()
+      this.pointer = undefined
+      this.clearHover()
+      this.select(null)
+      this.canvas.focus({ preventScroll: true })
+      this.guide.mouseMode(true)
+      this.request()
+      return
+    }
+    const wasLocked = this.locked
+    const wasProgrammatic = this.programmaticUnlock
+    this.programmaticUnlock = false
+    this.lockPending = false
+    if (!wasLocked) return
+    this.locked = false
+    this.skipFirstMove = false
+    if (wasProgrammatic) {
+      this.escapeGuard = false
+    } else if (!this.escapeHeld) {
+      this.escapeGuard = true
+    }
+    this.keys.clear()
+    this.pointer = undefined
+    this.clearHover()
+    this.guide.mouseMode(false)
+    this.request()
+  }
+  private onMouseLook = (e: MouseEvent) => {
+    if (
+      !this.locked ||
+      !this.ownsLock ||
+      this.paused ||
+      !this.ready ||
+      this.crossing ||
+      this.guide.composing()
+    )
+      return
+    if (this.skipFirstMove) {
+      this.skipFirstMove = false
+      return
+    }
+    const { movementX: x, movementY: y } = e
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    if ((!x && !y) || Math.abs(x) > 300 || Math.abs(y) > 300) return
+    const dx = T.MathUtils.clamp(x, -80, 80)
+    const dy = T.MathUtils.clamp(y, -80, 80)
+    const speed = 0.0022
+    this.interrupt()
+    this.select(null)
+    this.pose.yaw += dx * speed
+    this.pose.pitch = T.MathUtils.clamp(this.pose.pitch - dy * speed, -1.12, 1.22)
+    this.request()
+  }
+  private onBlur = () => {
+    this.setMouseMode(false)
+    this.stop()
+  }
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.setMouseMode(false)
+      this.stop()
+    } else {
+      this.request()
+    }
+  }
+  private onContextLost = () => {
+    this.setMouseMode(false)
+    this.guide.lost()
+  }
+  steer(x: number, y: number) {
+    if (this.paused || this.crossing) return
+    this.stick = { x, y }
+    if (x || y) {
+      this.interrupt()
+      this.select(null)
+      this.request()
+    }
+  }
+
+  get viewpoint() {
+    const vertical = (this.camera.fov * Math.PI) / 180
+    const field = 2 * Math.atan(Math.tan(vertical / 2) * this.camera.aspect)
+    return { ...this.pose, field }
+  }
+
+  async photograph() {
+    // A WebGL canvas may be cleared by the compositor after any frame.
+    // Expose a fresh frame synchronously, without asking the renderer to
+    // preserve every drawing buffer during a normal visit.
+    const room = this.room
+    await Promise.all([room.ready, document.fonts.ready])
+    if (!this.active || room !== this.room || !this.ready) throw new Error('Room changed')
+    const { id, title } = this.tour.exhibit
+    const old = this.renderer.getSize(new T.Vector2())
+    const ratio = this.renderer.getPixelRatio()
+    const scale = Math.min(2200 / Math.max(old.x, old.y), Math.sqrt(3_200_000 / (old.x * old.y)))
+    let paper: HTMLCanvasElement
+    try {
+      this.renderer.setDrawingBufferSize(old.x, old.y, scale)
+      this.renderer.render(room.scene, this.camera)
+      paper = postcard(this.canvas, this.tour.exhibit)
+    } finally {
+      this.renderer.setDrawingBufferSize(old.x, old.y, ratio)
+      this.renderer.render(room.scene, this.camera)
+    }
+    const blob = await new Promise<Blob | null>((resolve) => paper.toBlob(resolve, 'image/jpeg', 0.96))
+    paper.width = paper.height = 0
+    if (!blob) throw new Error('No photograph')
+    return { blob, id, title }
+  }
+
+  private pick(clientX: number, clientY: number) {
+    const rect = this.canvas.getBoundingClientRect()
+    const mouse = new T.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((clientY - rect.top) / rect.height) * 2,
+    )
+    return this.pickAt(mouse)
+  }
+  private pickCenter() {
+    return this.pickAt(new T.Vector2(0, 0))
+  }
+  private pickAt(ndc: T.Vector2) {
+    this.ray.setFromCamera(ndc, this.camera)
+    if (bridgeAt(this.pose)) {
+      const gate = sightline(this.pose, this.ray.ray.direction, this.tour.center.gates)
+      if (gate) return { subject: { gate } as Subject, point: this.ray.ray.origin }
+    }
+    const hit = this.ray.intersectObjects(this.room.targets, false)[0]
+    if (!hit) return null
+    const subject: Subject = hit.object.userData.hit
+    if ('wall' in subject) return null
+    if (
+      'floor' in subject &&
+      depth(hit.point) > APOTHEM &&
+      (Math.min(Math.abs(axisOf(hit.point)), Math.abs(lateral(hit.point))) > 1.32 ||
+        !this.tour.center.gates.includes(nearest(hit.point)))
+    )
+      return null
+    return { subject, point: hit.point }
+  }
+  private updateHover(item: Subject | null) {
+    const target = item && 'work' in item ? item.work : item && 'gate' in item ? item.gate + 9 : -1
+    if (target !== this.target) {
+      this.target = target
+      this.guide.hover(target === -1 ? null : item)
+    }
+    return target
+  }
+  private clearHover = () => {
+    if (this.target !== -1) {
+      this.target = -1
+      this.guide.hover(null)
+    }
+    if (!this.locked) this.canvas.style.cursor = 'grab'
+  }
+  private activate(hit: { subject: Subject; point: T.Vector3 } | null) {
+    if (!hit) return
+    const { subject, point } = hit
+    if ('work' in subject) {
+      if (this.current === subject.work) {
+        this.setMouseMode(false)
+        this.guide.inspect(subject.work)
+      } else this.focus(subject.work)
+    } else if ('gate' in subject) this.exit(subject.gate)
+    else {
+      this.select(null)
+      const gate = bridgeAt(point)
+      if (gate && depth(point) >= INTERVAL * 0.5) {
+        this.exit(gate)
+        return
+      }
+      const { x, z } = limitStep(this.pose, { x: point.x, z: point.z }, this.tour.center.gates)
+      if (bridgeAt(this.pose) && bridgeAt(this.pose) !== bridgeAt({ x, z })) {
+        this.returnInside(() => this.glide({ ...this.pose, x, z }, 750))
+        return
+      }
+      this.glide(
+        { ...this.pose, x, z },
+        Math.min(1420, 360 + Math.hypot(x - this.pose.x, z - this.pose.z) * 102),
+      )
+    }
+  }
+  private onPress = (e: PointerEvent) => {
+    if (!this.locked) {
+      this.escapeGuard = false
+      this.escapeHeld = false
+    }
+    if (this.paused || e.button !== 0 || this.pointer || this.crossing) return
+    if (this.locked && this.ownsLock) {
+      if (!this.ready || this.exiting || this.guide.composing()) return
+      this.activate(this.pickCenter())
+      return
+    }
+    this.canvas.setPointerCapture(e.pointerId)
+    this.canvas.focus({ preventScroll: true })
+    this.pointer = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      yaw: this.pose.yaw,
+      pitch: this.pose.pitch,
+      moved: false,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: e.timeStamp,
+      vx: 0,
+      vy: 0,
+    }
+  }
+  private onDrag = (e: PointerEvent) => {
+    if (this.paused || this.crossing || !this.ready || this.locked) return
+    if (!this.pointer) {
+      if (e.pointerType === 'touch' || this.flight || this.guide.composing()) return
+      const item = this.pick(e.clientX, e.clientY)?.subject ?? null
+      const target = this.updateHover(item)
+      this.canvas.style.cursor = target !== -1 ? 'pointer' : item ? 'crosshair' : 'grab'
+    } else if (e.pointerId === this.pointer.id) {
+      const dx = e.clientX - this.pointer.x
+      const dy = e.clientY - this.pointer.y
+      if (Math.hypot(dx, dy) < 5 && !this.pointer.moved) return
+      this.interrupt()
+      this.select(null)
+      this.pointer.moved = true
+      this.clearHover()
+      this.canvas.style.cursor = 'grabbing'
+      const speed = T.MathUtils.clamp(
+        (this.viewpoint.field / this.canvas.clientWidth) * 1.72,
+        0.00155,
+        0.0048,
+      )
+      const point = this.pointer
+      const gap = Math.max(6, e.timeStamp - point.lastTime)
+      const weight = Math.min(1, gap / 30)
+      point.vx = T.MathUtils.lerp(point.vx, ((point.lastX - e.clientX) * speed) / gap, weight)
+      point.vy = T.MathUtils.lerp(point.vy, ((e.clientY - point.lastY) * speed) / gap, weight)
+      point.lastX = e.clientX
+      point.lastY = e.clientY
+      point.lastTime = e.timeStamp
+      this.pose.yaw = this.pointer.yaw - dx * speed
+      this.pose.pitch = T.MathUtils.clamp(this.pointer.pitch + dy * speed, -1.12, 1.22)
+      this.request()
+    }
+  }
+  private onRelease = (e: PointerEvent) => {
+    if (this.locked || !this.pointer || e.pointerId !== this.pointer.id) return
+    const { moved, lastTime, vx, vy } = this.pointer
+    this.onCancel()
+    if (
+      moved &&
+      e.pointerType === 'touch' &&
+      !this.reduced.matches &&
+      e.timeStamp - lastTime < 70 &&
+      Math.hypot(vx, vy) > 0.0007
+    ) {
+      const yaw = this.pose.yaw + T.MathUtils.clamp(vx * 64, -0.27, 0.27)
+      const pitch = T.MathUtils.clamp(
+        this.pose.pitch + T.MathUtils.clamp(vy * 42, -0.13, 0.13),
+        -1.12,
+        1.22,
+      )
+      this.glide({ ...this.pose, yaw, pitch }, 215, undefined, (t) => 1 - (1 - t) ** 3)
+    }
+    if (moved || this.exiting || this.paused || this.guide.composing()) return
+    this.activate(this.pick(e.clientX, e.clientY))
+  }
+  private onCancel = () => {
+    this.pointer = undefined
+    if (!this.locked) this.canvas.style.cursor = 'grab'
+  }
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (!this.locked && e.key !== 'Escape') {
+      this.escapeGuard = false
+      this.escapeHeld = false
+    }
+    if (this.paused || this.crossing || e.altKey || e.ctrlKey || e.metaKey) return
+    const key = e.key.toLowerCase()
+    if (!['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) return
+    e.preventDefault()
+    this.interrupt()
+    this.select(null)
+    this.keys.add(key)
+    this.request()
+  }
+  private onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      this.escapeGuard = false
+      this.escapeHeld = false
+    }
+    this.keys.delete(e.key.toLowerCase())
+  }
+  private onWheel = (e: WheelEvent) => {
+    if (!this.locked) {
+      this.escapeGuard = false
+      this.escapeHeld = false
+    }
+    if (this.paused || this.crossing || e.ctrlKey) return
+    e.preventDefault()
+    this.interrupt()
+    this.select(null)
+    this.walk(
+      T.MathUtils.clamp(e.deltaX * 0.007, -0.9, 0.9),
+      T.MathUtils.clamp(-e.deltaY * 0.007, -0.9, 0.9),
+    )
+    this.request()
+  }
+  private stop = () => {
+    this.keys.clear()
+    this.stick = { x: 0, y: 0 }
+    this.pointer = undefined
+  }
+  dispose() {
+    this.active = false
+    this.releaseLock(true)
+    placeSound('', 1)
+    this.stop()
+    this.listeners.abort()
+    this.observer.disconnect()
+    cancelAnimationFrame(this.frame)
+    clearTimeout(this.timer)
+    this.room.dispose()
+    this.renderer.dispose()
+    if (!this.canvas.isConnected) this.renderer.forceContextLoss()
+  }
+}

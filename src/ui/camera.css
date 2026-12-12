@@ -1,0 +1,183 @@
+.guide .camera-link {
+  gap: 17px;
+  font-size: 16px;
+  color: var(--gold);
+  margin: 8px 0 -15px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hair);
+}
+.camera-link kbd {
+  font: 500 13px/1 var(--sans);
+  color: var(--quiet);
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--hair);
+  width: 25px;
+  height: 25px;
+  border-radius: 5px;
+  margin-left: auto;
+}
+@media (pointer: coarse) {
+  .camera-link kbd {
+    display: none;
+  }
+}
+.camera {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: white;
+  --mx: max(24px, 3.2vmin, env(safe-area-inset-left), env(safe-area-inset-right));
+  --my: max(24px, 3.2vmin);
+  animation: show 0.32s;
+}
+.camera button,
+.camera a {
+  pointer-events: auto;
+}
+.camera-close {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + var(--my));
+  right: var(--mx);
+  border-color: #fff7;
+  background: #18141188;
+  z-index: 1;
+}
+.camera-brackets {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top) + var(--my)) var(--mx)
+    calc(env(safe-area-inset-bottom) + var(--my));
+  background:
+    linear-gradient(#ffffffe6, #fff9) left top/1px 31px no-repeat,
+    linear-gradient(to right, #ffffffe6, #fff9) left top/31px 1px no-repeat,
+    linear-gradient(#fff9, #ffffffe6) left bottom/1px 31px no-repeat,
+    linear-gradient(to right, #ffffffe6, #fff9) left bottom/31px 1px no-repeat,
+    linear-gradient(#fff9, #ffffffe6) right bottom/1px 31px no-repeat,
+    linear-gradient(to left, #ffffffe6, #fff9) right bottom/31px 1px no-repeat;
+  filter: drop-shadow(0 0 2px #0006);
+}
+.camera-tip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + var(--my) + 4px);
+  text-align: center;
+  background: #18141188;
+  padding: 9px 16px;
+  border-radius: 25px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.shutter {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + var(--my));
+  width: 70px;
+  height: 70px;
+  border: 2px solid white;
+  box-shadow: 0 0 10px #15140f40;
+  background: radial-gradient(closest-side, #fffdf6 88%, #1d1b1866 90%);
+  border-radius: 50%;
+  transition: scale 0.24s;
+}
+.shutter:active,
+.shutter:disabled {
+  scale: 0.93;
+}
+.shutter:focus-visible {
+  outline-color: white;
+}
+.camera.printed {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  pointer-events: auto;
+  touch-action: pan-y;
+  display: grid;
+  place-items: center;
+}
+.printed .camera-close {
+  background: var(--paper);
+  border-color: var(--hair);
+}
+.postcard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  animation: arrive 0.48s var(--ease);
+}
+.postcard img {
+  display: block;
+  max-width: calc(100vw - 200px);
+  max-height: calc(100dvh - 185px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+  width: auto;
+  height: auto;
+  box-shadow:
+    0 6px 12px #17110a27,
+    0 20px 58px #110c0733;
+  -webkit-touch-callout: default;
+  user-select: auto;
+  -webkit-user-select: auto;
+}
+.print-tools {
+  display: flex;
+  align-items: center;
+  gap: 47px;
+  margin-top: 32px;
+}
+.print-tools .button {
+  gap: 12px;
+  min-height: 48px;
+}
+@media (max-width: 720px) {
+  .postcard img {
+    max-width: calc(100vw - 34px);
+    max-height: calc(100dvh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .postcard {
+    padding-top: 40px;
+  }
+  .print-tools {
+    gap: 24px;
+    margin-top: 24px;
+  }
+  .print-tools .button {
+    font-size: 14px;
+    padding-inline: 19px;
+  }
+  .camera-tip {
+    font-size: 12px;
+  }
+}
+@media (max-height: 470px) and (orientation: landscape) {
+  .postcard {
+    flex-direction: row;
+    padding: 0;
+    gap: 24px;
+  }
+  .postcard img {
+    max-height: 87dvh;
+    max-width: calc(100vw - 273px);
+  }
+  .print-tools {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
+  .print-tools .button {
+    padding-inline: 15px;
+    font-size: 13px;
+    min-height: 42px;
+  }
+  .shutter {
+    left: auto;
+    right: var(--mx);
+    bottom: 50%;
+    transform: translateY(50%);
+    width: 59px;
+    height: 59px;
+  }
+}

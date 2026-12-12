@@ -1,0 +1,167 @@
+.room-finder {
+  min-height: calc(100svh - var(--head) - env(safe-area-inset-top));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  animation: arrive 0.55s var(--ease);
+}
+.room-finder section {
+  align-self: center;
+  padding: 56px 7vw 90px var(--gutter);
+  margin: auto;
+  max-width: 820px;
+}
+.room-finder .eyebrow,
+.about .eyebrow {
+  color: var(--gold);
+}
+.room-finder h1 {
+  font-size: clamp(52px, 6.9vw, 138px);
+  font-weight: 345;
+  letter-spacing: -0.042em;
+  margin: 0.44em 0 0.27em;
+  line-height: 0.97;
+}
+.room-finder p {
+  font-size: clamp(16px, 1.34vw, 22px);
+  line-height: 1.6;
+  color: var(--quiet);
+  max-width: 40ch;
+}
+.room-finder form {
+  margin: 52px 0 18px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--quiet);
+  padding-bottom: 8px;
+}
+.room-finder form:focus-within {
+  border-bottom-color: var(--ink);
+}
+.room-finder input {
+  border: none;
+  background: none;
+  outline: none;
+  font-size: clamp(17px, 1.35vw, 25px);
+  width: 100%;
+  min-width: 0;
+}
+.room-finder .text-link {
+  gap: 12px;
+}
+.room-alternatives {
+  display: flex;
+  gap: 4px clamp(26px, 3vw, 46px);
+  flex-wrap: wrap;
+}
+@media (max-width: 380px) {
+  .room-finder .text-link {
+    gap: 7px;
+    font-size: 13px;
+  }
+}
+.room-finder figure {
+  overflow: hidden;
+  position: relative;
+  min-height: 440px;
+}
+.room-finder img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 74% 50%;
+}
+.about header {
+  text-align: center;
+  padding-top: 1.4vw;
+  margin: 0 auto 4.4vw;
+}
+.about header h1 {
+  font-size: clamp(48px, 7vw, 140px);
+  font-weight: 340;
+  margin: 0.45em auto 0;
+  line-height: 1.01;
+  letter-spacing: -0.04em;
+  max-width: 12em;
+}
+.about figure img {
+  width: 100%;
+  aspect-ratio: 2.3;
+  object-fit: cover;
+  object-position: 50% 62%;
+}
+.about figcaption {
+  font: italic 18px var(--serif);
+  color: var(--quiet);
+  margin-top: 16px;
+}
+.essay {
+  margin: 100px auto 0;
+  max-width: 635px;
+  font-size: 18px;
+  line-height: 1.72;
+  color: var(--quiet);
+}
+.essay h2 {
+  margin: 55px 0 20px;
+  font-size: 46px;
+  font-weight: 390;
+  letter-spacing: -0.038em;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.essay p {
+  margin: 0 0 22px;
+}
+.essay p a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.essay .button {
+  margin-top: 14px;
+}
+@media (max-width: 760px) {
+  .room-finder {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .room-finder section {
+    padding: 56px var(--gutter) 48px;
+  }
+  .room-finder h1 {
+    font-size: clamp(47px, 13vw, 77px);
+  }
+  .room-finder form {
+    margin-top: 34px;
+  }
+  .room-finder figure {
+    min-height: 265px;
+    flex: auto;
+  }
+  .about header {
+    margin: 0 auto 36px;
+  }
+  .about h1 {
+    font-size: 12vw;
+  }
+  .about figure img {
+    aspect-ratio: 1.35;
+    object-position: 74% 50%;
+  }
+  .about figcaption {
+    font-size: 16px;
+  }
+  .essay {
+    margin-top: 54px;
+    font-size: 16px;
+  }
+  .essay h2 {
+    font-size: 38px;
+    margin: 32px 0 15px;
+  }
+}
