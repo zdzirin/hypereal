@@ -1,6 +1,53 @@
 export const TIME_ZONE = 'America/New_York'
 export const WORK_COUNT = 6
 
+export type Surface = 'wall' | 'floor' | 'exterior'
+export type Ceiling = 'drum' | 'radial' | 'lattice' | 'ribs' | 'eclipse'
+export type Gate = 1 | -1 | 2 | -2
+
+export type Finish = {
+  map: string
+  normal: string
+  repeat: number // metres per tile
+  strength: number
+}
+
+export type Materials = {
+  wall: Finish
+  floor: Finish
+  exterior: Finish
+  exteriorTint?: string
+  lamp: string
+  inlay: string
+  trim: string
+  ceiling: Ceiling
+}
+
+export type Model = {
+  url: string
+  scale?: number
+  yaw?: number
+}
+
+export type Viewpoint = {
+  yaw: number
+  pitch: number
+  setback?: number
+  aspectMargin?: number
+  lateralMargin?: number
+}
+
+export type Artifact = Model & {
+  title: string
+  alt: string
+  gate: Gate
+  offset: [number, number, number] // local u, height, v in metres
+  shader?: 'fabric' | 'painted' | 'standard'
+  motion?: 'wind' | 'float'
+  view: Viewpoint
+  reverseView?: Viewpoint
+}
+
 export type Work = {
   title: string
   artist: string
@@ -11,6 +58,7 @@ export type Work = {
   reverse: string
   ratio: number
   image: string
+  model?: Model
 }
 
 export type Exhibition = {
@@ -19,6 +67,8 @@ export type Exhibition = {
   intro: string
   source: 'commission' | 'daily' | 'algorithm'
   works: Work[]
+  materials?: Materials
+  artifact?: Artifact
 }
 
 export type Visit = { exhibit: Exhibition; index: number }

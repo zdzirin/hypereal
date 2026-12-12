@@ -37,6 +37,10 @@ export class Archive {
         id INTEGER PRIMARY KEY, day TEXT NOT NULL, stage TEXT NOT NULL,
         cost_micros INTEGER NOT NULL, settled INTEGER DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY, value INTEGER NOT NULL
+      );
+      INSERT OR IGNORE INTO meta(key, value) VALUES('revision', 0);
     `)
   }
 
@@ -74,7 +78,8 @@ export class Archive {
    * changes the public date, independently of when the studio finished. */
   snapshot(today: string) {
     const last = this.db.prepare('SELECT MAX(rowid) AS id FROM exhibitions WHERE day <= ?').get(today)
-    const revision = today + '/' + last?.id
+    const rev = this.db.prepare("SELECT value FROM meta WHERE key='revision'").get()
+    const revision = today + '/' + last?.id + '/' + (rev?.value ?? 0)
     if (this.cached?.revision === revision) return this.cached
     const body = Buffer.from(JSON.stringify({ today, catalog: this.catalog(today) }))
     const tag = 'W/"' + createHash('sha256').update(body).digest('base64url') + '"'
@@ -98,6 +103,25 @@ export class Archive {
         )
         .run(day, owner, now + 300_000)
       return { day, owner }
+    })
+  }
+
+  /** Separate lease for idempotent metadata/material migrations on already-published dates. */
+  claimMigration(day: string) {
+    if (!validDate(day)) throw new Error('Expected a calendar date in YYYY-MM-DD format')
+    const key = 'migrate:' + day
+    return this.transaction(() => {
+      const now = Date.now()
+      const row = this.db.prepare('SELECT lease FROM jobs WHERE day=?').get(key)
+      if (row && Number(row.lease) > now) return
+      const owner = randomUUID()
+      this.db
+        .prepare(
+          `INSERT INTO jobs(day,owner,lease) VALUES(?,?,?)
+        ON CONFLICT(day) DO UPDATE SET owner=excluded.owner, lease=excluded.lease`,
+        )
+        .run(key, owner, now + 300_000)
+      return { day: key, owner }
     })
   }
 
@@ -125,15 +149,15 @@ export class Archive {
     return Number(row?.total) / MILLION
   }
 
-  reserve(lease: Lease, stage: string, limit: number) {
+  reserve(lease: Lease, stage: string, limit: number, amount = RESERVATION) {
     return this.transaction(() => {
       this.renew(lease)
-      if (!Number.isFinite(limit) || this.spend() + RESERVATION > Math.min(USD_LIMIT, limit)) {
+      if (!Number.isFinite(limit) || this.spend() + amount > Math.min(USD_LIMIT, limit)) {
         throw new BudgetReached('Local art budget reached')
       }
       return this.db
         .prepare('INSERT INTO requests(day,stage,cost_micros) VALUES(?,?,?)')
-        .run(lease.day, stage, RESERVATION * MILLION).lastInsertRowid
+        .run(lease.day, stage, Math.ceil(amount * MILLION)).lastInsertRowid
     })
   }
 
@@ -170,6 +194,18 @@ export class Archive {
         .prepare('INSERT INTO exhibitions(day,payload) VALUES(?,?)')
         .run(lease.day, JSON.stringify(exhibit))
       this.db.prepare('DELETE FROM jobs WHERE day=?').run(lease.day)
+    })
+    return exhibit
+  }
+
+  updateExhibition(day: string, exhibit: Exhibition) {
+    this.transaction(() => {
+      if (exhibit.id !== day) throw new Error('Exhibition date mismatch')
+      const result = this.db
+        .prepare('UPDATE exhibitions SET payload=? WHERE day=?')
+        .run(JSON.stringify(exhibit), day)
+      if (!result.changes) throw new Error(`No stored exhibition for ${day}`)
+      this.db.prepare("UPDATE meta SET value=value+1 WHERE key='revision'").run()
     })
     return exhibit
   }

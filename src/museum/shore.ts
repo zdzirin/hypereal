@@ -57,6 +57,16 @@ const facade = () =>
     }`,
   })
 
+function normalizedPortalFace(detail = 28) {
+  const geometry = portalFace(detail)
+  const uv = geometry.attributes.uv
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) / SPAN + 0.5, uv.getY(i) / HEIGHT)
+  }
+  uv.needsUpdate = true
+  return geometry
+}
+
 // Each portal has a face and a trim ring at both ends.
 export class Shore {
   private material = new T.MeshBasicMaterial({ side: T.DoubleSide })
@@ -66,14 +76,15 @@ export class Shore {
     sites * 8,
     this.facade,
   )
-  private opening = this.layer(portalFace(28), apertures * 2)
+  private opening = this.layer(normalizedPortalFace(28), apertures * 2, this.facade)
   private rim = this.layer(
     new T.RingGeometry(PORTAL - 0.05, PORTAL + 0.026, 64).translate(0, LINTEL, 0.025),
     apertures * 2,
   )
   private beam = this.layer(new T.BoxGeometry(1, 1, 1), apertures * 7)
+  private casing = this.layer(new T.BoxGeometry(1, 1, 1), apertures * 3, this.facade)
   private lantern = this.layer(new T.CylinderGeometry(3.93, 3.96, 1, 48, 1, true), sites, this.facade)
-  private layers = [this.wall, this.opening, this.rim, this.beam, this.lantern]
+  private layers = [this.wall, this.opening, this.rim, this.beam, this.casing, this.lantern]
   constructor(scene: T.Scene) {
     for (const layer of this.layers) scene.add(layer)
   }
@@ -106,7 +117,7 @@ export class Shore {
       layer.setMatrixAt(layer.count, matrix)
       layer.setColorAt(layer.count++, tone.set(colour))
     }
-    for (const { u, v, rank, gates } of tour.tiles) {
+    for (const { u, v, rank, gates, exteriorTint } of tour.tiles) {
       const { x, z } = onAxis(u * INTERVAL, v * INTERVAL)
       const full =
         rank === tour.center.rank ||
@@ -118,7 +129,15 @@ export class Shore {
       const near = Math.hypot(u, v) < 1.8
       const roof = Number(rank % 3n) * 0.38 + 1.12
       base.makeTranslation(x, 0, z)
-      part(this.lantern, near ? '#39342e' : '#574e44', 0, HEIGHT + roof / 2, 0, 1, roof)
+      part(
+        this.lantern,
+        exteriorTint ?? (near ? '#39342e' : '#574e44'),
+        0,
+        HEIGHT + roof / 2,
+        0,
+        1,
+        roof,
+      )
       const start = (u + 2 + (v + 2) * 5) * 4
       for (const gate of gates) passages[start + GATES.indexOf(gate)] = 1
       for (let k = 0; k < 8; k++) {
@@ -126,13 +145,23 @@ export class Shore {
         base.makeRotationY(-angle).setPosition(x, 0, z)
         const open = gates.some((g) => doorWall[g] === k)
         if (!full) {
-          const tint = near ? (k < 3 ? '#393330' : '#302d2b') : k < 3 ? '#554d45' : '#443f3b'
+          const tint =
+            exteriorTint ?? (near ? (k < 3 ? '#393330' : '#302d2b') : k < 3 ? '#554d45' : '#443f3b')
           if (open) {
             part(this.opening, tint, 0, 0, -APOTHEM - 3.15)
             part(this.opening, '#292623', 0, 0, -APOTHEM)
             for (const side of [-1, 1])
-              part(this.beam, tint, side * SPAN * 0.5, HEIGHT / 2, -APOTHEM - 1.575, 0.05, HEIGHT, 3.15)
-            part(this.beam, tint, 0, HEIGHT, -APOTHEM - 1.575, SPAN, 0.1, 3.15)
+              part(
+                this.casing,
+                tint,
+                side * SPAN * 0.5,
+                HEIGHT / 2,
+                -APOTHEM - 1.575,
+                0.05,
+                HEIGHT,
+                3.15,
+              )
+            part(this.casing, tint, 0, HEIGHT, -APOTHEM - 1.575, SPAN, 0.1, 3.15)
             part(this.rim, near ? '#b9905f' : '#a58c72', 0, 0, -APOTHEM - 3.19)
             part(this.rim, '#a07d55', 0, 0, -APOTHEM - 0.05)
           } else part(this.wall, tint, 0, 0, -APOTHEM)

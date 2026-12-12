@@ -1,0 +1,106 @@
+---
+title: Hypereal Idea Log
+created: 2026-12-12
+updated: 2026-12-12
+tags:
+  - hypereal
+  - roadmap
+  - ideas
+---
+
+# Hypereal — Idea Log
+
+Working backlog for future explorations, experiments, and upgrades. Open this `./vault` folder directly in Obsidian to split ideas into linked notes (`[[...]]`), tag, or prioritize.
+
+---
+
+## Active Research & Open Questions
+
+### Image Model Comparison: Midjourney 9 vs Nano Banana 3
+- **Status:** Closed (sticking with `google/gemini-nano-banana-3`)
+- **Tags:** `#generation` `#art-direction` `#models` `#decided`
+- **Decision (Dec 12, 2026):**
+  - Midjourney (including V9) is not available on OpenRouter and has no official public REST API.
+  - Sticking with **Nano Banana 3** (`google/gemini-nano-banana-3` in `server/openrouter.ts`), which natively integrates with OpenRouter + style-reference coherence across all 6 works.
+
+### Extensible 3D Outdoor Artifacts (No Redeploy Per Exhibit)
+- **Status:** Researching
+- **Tags:** `#3d` `#generation` `#architecture`
+- **Goal:** Generate a 3D outdoor artifact representing an iconic object from each future exhibit—without needing code changes or redeploys.
+- **Current State:**
+  - The 3 existing installations—floating scarlet silk (`src/museum/silk.ts`), floating chair + tile floor, and paper suns/eclipse (`src/museum/tides.ts`)—are hand-coded procedural Three.js meshes + custom GLSL shaders hardcoded to opening ranks `0–3` in `src/museum/labyrinth.ts` and `src/museum/world.ts`.
+- **How `.glb` fits the existing R2 pipeline (almost 1:1 with paintings):**
+  - Stage `/editions/<day>/artifact.glb` in local `data/images/<day>/` right next to `0..5.webp`.
+  - Allow `.glb` (`model/gltf-binary`) alongside `.webp` in `server/r2.ts` and `server/media.ts` (`dayOf`, `filesFor`, `serveArt`).
+  - `server/publisher.ts` + `npm run storage` then automatically handle atomic R2 upload, retry, midnight embargo (`day <= today()`), and immutable caching.
+  - Add optional `artifact` metadata (`model`, `scale`, `elevation`, `motion`) on `Exhibition` (`shared/museum.ts`) and load/dispose dynamically in `World` (`src/museum/world.ts`) via Three.js's built-in `GLTFLoader`.
+- **Candidate Generation Approaches (all emit the same static `.glb` → R2 contract, zero browser `eval`, zero redeploy):**
+  - [ ] **Preferred — Agentic Procedural Code-to-GLB (e.g., GPT-6.3 Astra / Codex Cloud agent):** Reads the exhibition plan + paintings, writes a bespoke procedural Three.js (or Blender Python) sculpture script like `tides.ts`, runs it in a sandboxed job to export a crisp `.glb` (with vertex colors / textures), and uploads `/editions/<day>/artifact.glb` to R2. Preserves the exact poetic, architectural craft of the opening installations!
+  - [ ] **Optional — Image-to-3D API (`fal.ai` / Tripo / Meshy):** Feed a Nano Banana study image into an Image-to-3D endpoint → `.glb` → R2.
+  - [ ] **Fallback — Declarative Sculpture DSL:** Curator outputs a validated JSON spec rendered client-side when offline.
+
+---
+
+## Parked Ideas (On the Table)
+
+### Indoor 3D Sculptures & Objects on Plinths (Phase 2)
+- **Tags:** `#3d` `#architecture` `#curation` `#glb`
+- **Idea:** Several exhibits already describe physical 3D objects/sculptures (*A Globe of Local Weather*, *Left to Their Own Devices*, *Domestic Current*, *Reliquary for a Crested Meadow*, *Cenote Plaster Cast*), currently shown as flat framed photographs on the wall. Render works that carry `work.model` (`.glb`) as actual 3D sculptures on custom-material plinths or glass vitrines in the gallery, with focus/orbit inspection.
+- **Prerequisites (included in Phase 1):** Unified `.glb` pipeline (`server/r2.ts`, `server/media.ts`, `GLTFLoader`) and optional `Work.model` schema field in `shared/museum.ts`.
+- [ ] Design plinth/vitrine geometry & lighting in `src/museum/chamber.ts` (replacing the wall frame when `work.model` is present).
+- [ ] Add 3D orbit/turntable inspection mode inside `src/ui/Viewer.tsx` alongside the 2D magnifier.
+- [ ] Generate/author `.glb` models for existing sculptural works in `server/opening.ts`.
+
+### Water Quality Upgrade
+- **Tags:** `#rendering` `#shaders` `#visuals`
+- **Observation:** The surrounding ocean/water feels very flat right now.
+- **Code touchpoints:** `src/museum/world.ts` (`pavement()` using `Reflector`), `src/museum/shaders.ts` (`floorShader`).
+- [ ] Explore normal-mapped ripples, depth/Fresnel falloff, shoreline foam/caustics around chamber foundations and bridges, and subtle swell reflections while keeping WebGL performance smooth on desktop & mobile.
+
+### Improving 3D Models & Textures (Blender Pipeline + Per-Exhibit Nano Banana Materials)
+- **Tags:** `#3d` `#visuals` `#tooling` `#materials` `#generation`
+- **Observation:** Currently every gallery picks from just 5 hardcoded finishes in `src/museum/chamber.ts` (`cast stone`, `blue plaster`, `walnut`, `sea glass`, `eclipse`) sharing `concrete.webp` / `stone.webp`.
+- **Per-Exhibit Generated Wall Materials (Nano Banana 3 + Normal Maps):**
+  - Curator specifies an architectural surface + `lamp`/`inlay` accent colors tailored to the show (e.g., *charred cedar*, *fluted travertine*, *ochre limewash*, *raw shikkui plaster*, *verdigris bronze*).
+  - Generate one `1:1` (`1K`) flat, evenly-lit, tileable albedo texture via Nano Banana 3 (stored as `/editions/<day>/wall.webp` on the same R2 pipeline—zero redeploy).
+  - Generate a matching **normal + roughness map** either deterministically via `sharp` (Sobel/height-to-normal, zero extra API cost & guaranteed pixel alignment) or via Nano Banana image-to-image for deeper reliefs, plus seamless edge-blending / stochastic tiling in `wallFragment`.
+  - Plug directly into `wallFragment` (`src/museum/shaders.ts`) so existing spotlight pools, grazing skylight, portal sunbeams, and painting contact shadows catch the real surface relief while keeping artworks cleanly lit.
+- **Blender Pipeline Question:** Should we also give agents **Blender access** (headless Blender CLI / Blender MCP) to sculpt higher-craft architectural geometry, bake AO/normal maps, and export optimized `.glb` assets?
+- [ ] Prototype 1 per-exhibit Nano Banana wall albedo + normal map inside `wallFragment`.
+- [ ] Evaluate headless Blender scripting / MCP integration for architectural details and props.
+- [ ] Audit existing textures in `public/architecture/` (`concrete`, `stone`, `slate`, `matboard`, etc.) for PBR / normal / roughness upgrades.
+
+### Bidirectional Daily Exhibit Generation (Forward + Backwards in Time)
+- **Tags:** `#generation` `#curation` `#archive`
+- **Idea:** Each day, generate the new daily exhibit going forward **and** also generate an exhibit stepping backwards in date from the very first daily exhibit—growing the archive in both directions.
+- **Code touchpoints:** `server/publisher.ts` (`dueDate`, `runDaily`), `server/archive.ts`, `shared/rooms.ts`, `src/museum/labyrinth.ts`.
+- [ ] Decide how backward-dated exhibits slot into the labyrinth spatial layout and budget cap (`HYPEREAL_BUDGET_USD`).
+
+### Logo, Branding & Homepage Refresh
+- **Tags:** `#branding` `#design` `#ui`
+- **Idea:** Revisit the logo (`Mark`), visual identity, and threshold homepage (`src/views/Threshold.tsx`, `src/museum/approach.ts`) now that the museum's 3D design has evolved.
+- [ ] Audit current mark (`public/mark.svg`, `src/ui/Chrome.tsx`) and threshold imagery against the evolved gallery aesthetic.
+
+### Holodeck / Matrix Deconstructing Exterior Between Exhibits
+- **Tags:** `#rendering` `#shaders` `#architecture` `#experiment`
+- **Idea:** Instead of investing further in a static photorealistic skybox, explore a Star Trek Holodeck / Matrix-inspired exterior environment that visually **deconstructs and reconstructs** (wireframe/grid reveal, dissolving geometry, materializing architecture) as the visitor walks between exhibits.
+- **Note (Dec 12, 2026):** Hold off on further skybox polish—pair this concept with per-exhibit atmospheres and non-Euclidean interiors when ready to prototype.
+- [ ] Prototype a holodeck grid / shader-dissolve transition between bridge crossings (`src/museum/world.ts`, `src/museum/shaders.ts`, `src/museum/shore.ts`).
+
+### Per-Exhibit Atmospheric Conditions
+- **Tags:** `#rendering` `#atmosphere` `#curation`
+- **Idea:** Allow different atmospheric conditions when entering an exhibit (fog density, sky palette, time of day, mist/rain/snow/wind intensity, lighting mood, ambient soundscape).
+- **Code touchpoints:** `src/museum/world.ts` (`sky`), `src/museum/shaders.ts`, `src/museum/chamber.ts`, `src/sound.ts`, `server/curator.ts`.
+- [ ] Design smooth cross-fade transitions as the visitor walks across a bridge from one exhibit's atmosphere into the next.
+
+### "Non-Euclidean Space" Experiment (Bigger on the Inside)
+- **Tags:** `#architecture` `#3d` `#experiment`
+- **Idea:** Every exhibit shares the same uniform exterior architectural container when viewed from outside / across the water, but once you step inside, the interior can unfold into multiple rooms—bigger on the inside like the TARDIS.
+- **Code touchpoints:** `src/museum/chamber.ts`, `src/museum/world.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
+- [ ] Prototype stencil-buffer portals or seamless threshold scene swaps so exterior silhouette stays compact while interior layouts expand freely.
+
+### Monumental Verticality
+- **Tags:** `#architecture` `#3d` `#visuals`
+- **Idea:** Add significantly more verticality (soaring walls, tall light wells / clerestories, towering outdoor structures or vertical scale cues) to give the museum a stronger sense of monumentality and awe.
+- **Code touchpoints:** `src/museum/chamber.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts` (pitch limits & vertical framing).
+- [ ] Test taller chamber proportions and camera FOV/pitch comfort (pairs nicely with the new first-person mouse mode!).

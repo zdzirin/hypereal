@@ -1,4 +1,5 @@
 import type { Exhibition, Work } from '../shared/museum'
+import { OPENING_ARTIFACTS, OPENING_MATERIALS } from './opening-assets'
 import { series } from './series'
 
 type Label = [
@@ -24,7 +25,10 @@ function commission(id: string, key: string, title: string, intro: string, label
     reverse,
     image: `/art/${key}-${i + 1}`,
   }))
-  return { id, title, intro, source: 'commission', works }
+  const exhibit: Exhibition = { id, title, intro, source: 'commission', works }
+  if (OPENING_MATERIALS[id]) exhibit.materials = OPENING_MATERIALS[id]
+  if (OPENING_ARTIFACTS[id]) exhibit.artifact = OPENING_ARTIFACTS[id]
+  return exhibit
 }
 
 export const opening: Exhibition[] = [

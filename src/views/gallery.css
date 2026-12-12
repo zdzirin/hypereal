@@ -95,7 +95,7 @@
 }
 @media (pointer: fine) and (min-width: 841px) {
   .walk-tools .mouse-mode {
-    display: inline-flex;
+    display: inline-grid;
   }
 }
 .mouse-mode[aria-pressed='true'] {

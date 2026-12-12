@@ -1,12 +1,111 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { atGate, type Tour } from './labyrinth'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import type { Artifact, Exhibition, Finish } from '../../shared/museum'
+import { atGate, type Placement, type Tile, type Tour } from './labyrinth'
 import { Shore } from './shore'
 import { Chamber } from './chamber'
 import { APOTHEM, INTERVAL, OCTANT, onAxis } from './plan'
 import { floorShader, skyFragment, surfaceVertex } from './shaders'
-import { scarletSilk } from './silk'
-import { procession, tenant } from './tides'
+import { fabricMaterial, prepareFabric } from './silk'
+import { paintedMaterial } from './tides'
+
+class Installation {
+  readonly root = new T.Group()
+  readonly ready: Promise<void>
+  private controller = new AbortController()
+  private resources = new Set<{ dispose: () => void }>()
+  private material?: T.ShaderMaterial
+  artifact: Artifact
+
+  constructor(artifact: Artifact, update: () => void) {
+    this.artifact = artifact
+    this.ready = this.load(update).catch((error) => {
+      if (!this.controller.signal.aborted) console.warn('Installation unavailable', artifact.url, error)
+      this.dispose()
+    })
+  }
+
+  private async load(update: () => void) {
+    const { signal } = this.controller
+    const { url, shader } = this.artifact
+    const response = await fetch(url, { signal })
+    if (!response.ok) throw Error(`HTTP ${response.status}`)
+    const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), '')
+    // Parsing cannot be aborted. Collect even late results and the materials
+    // replaced below so each shared GPU resource can be released once.
+    if (shader === 'fabric') this.material = fabricMaterial(false)
+    if (shader === 'painted') this.material = paintedMaterial()
+    if (this.material) this.resources.add(this.material)
+    for (const scene of gltf.scenes)
+      scene.traverse((node) => {
+        if (!(node instanceof T.Mesh || node instanceof T.Line || node instanceof T.Points)) return
+        if (node instanceof T.SkinnedMesh) this.resources.add(node.skeleton)
+        const geometry = node.geometry
+        if (!this.resources.has(geometry)) {
+          this.resources.add(geometry)
+          const kind = geometry.getAttribute('_kind')
+          if (kind) geometry.setAttribute('kind', kind).deleteAttribute('_kind')
+          if (shader === 'fabric') prepareFabric(geometry)
+        }
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+          this.resources.add(material)
+          for (const value of Object.values(material)) {
+            if (value instanceof T.Texture) this.resources.add(value)
+          }
+        }
+        if (this.material) node.material = this.material
+      })
+    if (signal.aborted) return this.dispose()
+    this.root.add(gltf.scene)
+    update()
+  }
+
+  place({ tile, artifact }: Placement) {
+    this.artifact = artifact
+    const [u, height, v] = artifact.offset
+    const { x, z } = onAxis(tile.u * INTERVAL + u, tile.v * INTERVAL + v)
+    this.root.position.set(x, height, z)
+    this.root.rotation.set(0, artifact.yaw ?? 0, 0)
+    this.root.scale.setScalar(artifact.scale ?? 1)
+  }
+
+  setTime(seconds: number) {
+    const { motion, yaw, offset } = this.artifact
+    if (motion === 'wind' && this.material?.uniforms.time) this.material.uniforms.time.value = seconds
+    if (motion === 'float') {
+      const swell = seconds * 0.83
+      this.root.position.y = offset[1] + 0.025 * Math.sin(swell) + 0.006 * Math.sin(2.68 * swell)
+      this.root.rotation.set(
+        0.026 * Math.sin(swell + 0.63),
+        (yaw ?? 0) + 0.063 * Math.sin(0.55 * swell),
+        0.031 * Math.cos(0.66 * swell),
+        'YXZ',
+      )
+    }
+  }
+
+  dispose() {
+    this.controller.abort()
+    this.root.removeFromParent()
+    this.root.clear()
+    const images = new Set<ImageBitmap>()
+    for (const resource of this.resources) {
+      if (resource instanceof T.Texture && resource.image?.close) images.add(resource.image)
+      resource.dispose()
+    }
+    for (const image of images) image.close()
+    this.resources.clear()
+  }
+}
+
+type FloorSlot = {
+  layer: number
+  index: number
+  loaded: boolean
+  finish: Finish
+  ready?: Promise<void>
+}
 
 /** Keep only the rooms within a single bridge furnished. Rebase coordinates
  * at the midpoint of the bridge to keep distant rooms in floating point range. */
@@ -23,9 +122,10 @@ export class World {
   private floor: Reflector
   private shore: Shore
   private entry = new T.Group()
-  private silk?: ReturnType<typeof scarletSilk>
-  private chair?: ReturnType<typeof tenant>
-  private suns?: ReturnType<typeof procession>
+  private installations = new Map<string, Installation>()
+  private lights?: T.Group
+  outlookReady: Promise<void> = Promise.resolve()
+  private floors = new Map<string, FloorSlot>()
   private fixed: T.Mesh[] = []
   private update: () => void
 
@@ -40,7 +140,11 @@ export class World {
     this.shore = this.own(new Shore(this.scene))
     this.vista()
     this.connect(tour)
-    this.ready = Promise.all([...this.jobs, this.center.ready]).then(() => undefined)
+    // Open with the central finish in place. Neighbouring floors can stream in later.
+    const floorReady = this.floors.get(tour.exhibit.id)?.ready
+    this.ready = Promise.all([...this.jobs, this.center.ready, floorReady, this.outlookReady]).then(
+      () => undefined,
+    )
   }
 
   get targets() {
@@ -48,14 +152,14 @@ export class World {
   }
 
   connect(tour: Tour) {
-    const keep = new Set<string>()
-    const hang = (tile: Tour['center'], exhibit: Tour['exhibit']) => {
+    const keep = new Map<string, { tile: Tile; exhibit: Exhibition }>()
+    const hang = (tile: Tile, exhibit: Exhibition) => {
       const near = tile === tour.center
       const id = exhibit.id
-      keep.add(id)
+      keep.set(id, { tile, exhibit })
       let chamber = this.chambers.get(id)
       // After midnight a new exhibition can take the position next door.
-      if (chamber && chamber.gates.join() !== tile.gates.join()) {
+      if (chamber && !chamber.matches(tile.gates, exhibit.materials)) {
         this.scene.remove(chamber.scene)
         chamber.dispose()
         chamber = undefined
@@ -92,49 +196,58 @@ export class World {
       this.scene.remove(old.scene)
       old.dispose()
       this.chambers.delete(id)
+      this.floors.delete(id)
     }
-    const uniforms = (this.floor.material as T.ShaderMaterial).uniforms
+    const uniforms = this.pavementMaterial.uniforms
     this.shore.update(tour, uniforms.passages.value)
+    uniforms.floorLayers.value.fill(0)
+    for (const { tile, exhibit } of keep.values()) this.furnishFloor(tile, exhibit)
+    this.syncFloorShader()
+    this.connectInstallations(tour)
     const origin = tour.tiles.find((tile) => tile.rank === 0n)
-    if (origin && !this.silk) {
-      this.silk = scarletSilk(false)
-      this.chair = tenant()
-      this.suns = procession()
-      this.suns.rotation.y = -OCTANT
-      for (const work of [this.silk, this.chair, this.suns]) {
-        this.own(work.geometry)
-        this.own(work.material)
-        this.scene.add(work)
-      }
-    }
     this.entry.visible = !!origin
-    for (const work of [this.silk, this.chair, this.suns]) if (work) work.visible = !!origin
     if (origin) {
-      const { u, v } = origin
-      const at = onAxis(INTERVAL * (u + 0.5), INTERVAL * v)
-      this.silk!.position.set(at.x, 0, at.z)
-      const position = onAxis(INTERVAL * (u - 0.5), INTERVAL * v)
+      const position = onAxis(INTERVAL * (origin.u - 0.5), INTERVAL * origin.v)
       this.entry.position.set(position.x, 0, position.z)
-      const landing = onAxis(INTERVAL * u - 4.4, INTERVAL * (v + 0.5) + 0.2)
-      this.chair!.position.set(landing.x, 0, landing.z)
-      const promenade = onAxis(INTERVAL * (u + 1), INTERVAL * (v + 0.5))
-      this.suns!.position.set(promenade.x, 0, promenade.z)
     }
   }
 
-  setTime(seconds: number) {
-    ;(this.floor.material as T.ShaderMaterial).uniforms.time.value = seconds
-    if (this.silk) this.silk.material.uniforms.time.value = seconds
-    if (this.chair?.visible) {
-      const swell = seconds * 0.83
-      this.chair.position.y = 0.025 * Math.sin(swell) + 0.006 * Math.sin(2.68 * swell)
-      this.chair.rotation.set(
-        0.026 * Math.sin(swell + 0.63),
-        3 * OCTANT + 0.57 + 0.063 * Math.sin(0.55 * swell),
-        0.031 * Math.cos(0.66 * swell),
-        'YXZ',
-      )
+  private connectInstallations(tour: Tour) {
+    const visible = new Set<string>()
+    let standard = false
+    for (const placement of tour.installations) {
+      const { id, artifact } = placement
+      visible.add(id)
+      standard ||= (artifact.shader ?? 'standard') === 'standard'
+      let work = this.installations.get(id)
+      if (!work || work.artifact.url !== artifact.url || work.artifact.shader !== artifact.shader) {
+        work?.dispose()
+        work = new Installation(artifact, this.update)
+        this.installations.set(id, work)
+        this.scene.add(work.root)
+      }
+      work.place(placement)
     }
+    for (const [id, work] of this.installations) {
+      if (visible.has(id)) continue
+      work.dispose()
+      this.installations.delete(id)
+    }
+    const outlook = tour.outlook && this.installations.get(tour.outlook.owner)
+    this.outlookReady = outlook?.ready ?? Promise.resolve()
+    if (standard && !this.lights) {
+      this.lights = new T.Group()
+      const key = new T.DirectionalLight(0xffe2bc, 1.65)
+      key.position.set(4, 8, -2)
+      this.lights.add(new T.HemisphereLight(0xfff5e4, 0x605564, 1.15), key)
+      this.scene.add(this.lights)
+    }
+    if (this.lights) this.lights.visible = standard
+  }
+
+  setTime(seconds: number) {
+    this.pavementMaterial.uniforms.time.value = seconds
+    for (const work of this.installations.values()) work.setTime(seconds)
   }
 
   private own<T extends { dispose: () => void }>(object: T) {
@@ -149,12 +262,20 @@ export class World {
         done = resolve
       }),
     )
-    const suffix = repeat && this.compact ? '-compact.webp' : '.webp'
+    const sky = name.startsWith('horizon-')
+    const suffix = repeat && this.compact ? '-compact.webp' : sky ? '.webp?v=4k' : '.webp'
     const texture = this.own(
       new T.TextureLoader().load('/architecture/' + name + suffix, done, undefined, done),
     )
-    if (repeat) texture.wrapS = texture.wrapT = T.RepeatWrapping
-    texture.anisotropy = 4
+    if (repeat) {
+      texture.wrapS = texture.wrapT = T.RepeatWrapping
+      texture.anisotropy = 4
+    } else {
+      texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping
+      texture.generateMipmaps = false
+      texture.minFilter = T.LinearFilter
+      texture.magFilter = T.LinearFilter
+    }
     return texture
   }
 
@@ -175,6 +296,10 @@ export class World {
     this.scene.add(sky)
   }
 
+  private get pavementMaterial() {
+    return this.floor.material as T.ShaderMaterial
+  }
+
   private pavement(light: boolean, panorama: T.Texture) {
     const size = window.innerWidth < 750 ? 448 : 768
     const g = this.own(new T.PlaneGeometry(172, 172))
@@ -188,6 +313,25 @@ export class World {
       }),
     )
     const u = (floor.material as T.ShaderMaterial).uniforms
+    const dimension = this.compact ? 512 : 1024
+    const array = () => {
+      const texture = this.own(new T.DataArrayTexture(null, dimension, dimension, 6))
+      texture.colorSpace = T.NoColorSpace
+      texture.wrapS = texture.wrapT = T.RepeatWrapping
+      texture.magFilter = T.LinearFilter
+      texture.minFilter = T.LinearMipmapLinearFilter
+      texture.generateMipmaps = true
+      texture.anisotropy = 4
+      return texture
+    }
+    u.passages.value = new Float32Array(100)
+    u.floorMaps.value = array()
+    u.floorNormals.value = array()
+    u.floorLayers.value = new Float32Array(25)
+    u.floorRepeats.value = new Float32Array(6).fill(1)
+    u.floorStrengths.value = new Float32Array(6)
+    u.floorInlays.value = new Float32Array(6 * 3)
+    u.floorInlays.value.set([0.81, 0.66, 0.42])
     u.slate.value = this.texture('slate')
     u.horizon.value = panorama
     u.stone.value = this.stone
@@ -200,6 +344,82 @@ export class World {
     floor.userData.hit = { floor: true }
     this.scene.add(floor)
     return floor
+  }
+
+  // Keep legacy rooms on the procedural shader without allocating array storage.
+  private syncFloorShader() {
+    const material = this.pavementMaterial
+    const enabled = material.uniforms.floorLayers.value.some((layer: number) => layer > 0)
+    if (enabled === !!material.defines.CUSTOM_FLOORS) return
+    if (enabled) material.defines.CUSTOM_FLOORS = 1
+    else delete material.defines.CUSTOM_FLOORS
+    material.needsUpdate = true
+  }
+
+  // Keep the same layer when rebasing, even if its images are still in flight.
+  private furnishFloor(tile: Tile, exhibit: Exhibition) {
+    const { id, materials } = exhibit
+    if (!materials?.floor?.map || !materials.floor.normal) {
+      this.floors.delete(id)
+      return
+    }
+    const u = this.pavementMaterial.uniforms
+    const finish = materials.floor
+    const index = tile.u + 2 + (tile.v + 2) * 5
+    let slot = this.floors.get(id)
+    if (!slot || slot.finish.map !== finish.map || slot.finish.normal !== finish.normal) {
+      let layer = slot?.layer
+      if (!layer) {
+        const used = new Set(Array.from(this.floors.values(), (s) => s.layer))
+        layer = 1
+        while (used.has(layer)) layer++
+      }
+      slot = { layer, index, loaded: false, finish }
+      this.floors.set(id, slot)
+      slot.ready = this.loadFloor(id, slot)
+    }
+    slot.index = index
+    const { layer } = slot
+    u.floorRepeats.value[layer] = finish.repeat
+    u.floorStrengths.value[layer] = finish.strength
+    new T.Color(materials.inlay).convertLinearToSRGB().toArray(u.floorInlays.value, layer * 3)
+    if (slot.loaded) u.floorLayers.value[index] = layer
+  }
+
+  private async loadFloor(id: string, slot: FloorSlot) {
+    const { layer, finish } = slot
+    const loader = new T.ImageLoader()
+    try {
+      const [map, normal] = await Promise.all([
+        loader.loadAsync(finish.map),
+        loader.loadAsync(finish.normal),
+      ])
+      if (this.floors.get(id) !== slot) return
+      const u = this.pavementMaterial.uniforms
+      const canvas = document.createElement('canvas')
+      const size = u.floorMaps.value.image.width
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      // Array textures use raw rows. Match the vertical flip of TextureLoader.
+      ctx.setTransform(1, 0, 0, -1, 0, size)
+      const upload = (texture: T.DataArrayTexture, image: HTMLImageElement) => {
+        ctx.drawImage(image, 0, 0, size, size)
+        const pixels = ctx.getImageData(0, 0, size, size).data
+        texture.image.data ??= new Uint8Array(pixels.length * texture.image.depth)
+        texture.image.data.set(pixels, layer * pixels.length)
+        texture.addLayerUpdate(layer)
+        texture.needsUpdate = true
+      }
+      upload(u.floorMaps.value, map)
+      upload(u.floorNormals.value, normal)
+      canvas.width = canvas.height = 0
+      slot.loaded = true
+      u.floorLayers.value[slot.index] = layer
+      this.syncFloorShader()
+      this.update()
+    } catch {
+      if (this.floors.get(id) === slot) console.warn('Floor finish unavailable', id)
+    }
   }
 
   private vista() {
@@ -231,6 +451,9 @@ export class World {
   dispose() {
     this.resources.forEach((r) => r.dispose())
     this.chambers.forEach((room) => room.dispose())
+    this.installations.forEach((work) => work.dispose())
+    this.installations.clear()
+    this.floors.clear()
     this.resources.clear()
     this.chambers.clear()
     this.scene.clear()

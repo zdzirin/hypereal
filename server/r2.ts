@@ -6,6 +6,12 @@ export type Storage = {
   put(key: string, bytes: Buffer): Promise<'copied' | 'unchanged'>
 }
 
+export const objectKey = /^\/(?:art|editions)\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:webp|glb)$/
+
+export function contentType(key: string) {
+  return key.endsWith('.glb') ? 'model/gltf-binary' : 'image/webp'
+}
+
 type Send = (request: Request) => Promise<Response>
 
 /** Only a private, bucket-scoped client lives here. Nothing in the public
@@ -42,7 +48,7 @@ export function privateBucket(env: NodeJS.ProcessEnv = process.env, send: Send =
   const origin = endpoint + '/' + bucket + '/' + prefix
   const client = new AwsClient({ service: 's3', region: 'auto', accessKeyId, secretAccessKey })
   async function request(key: string, init: RequestInit) {
-    if (!/^\/(art|editions)\/[a-z0-9/-]+\.webp$/.test(key)) throw Error('Unexpected object name')
+    if (!objectKey.test(key)) throw Error('Unexpected object name')
     const signed = await client.sign(origin + key, {
       ...init,
       redirect: 'error',
@@ -68,7 +74,7 @@ export function privateBucket(env: NodeJS.ProcessEnv = process.env, send: Send =
         method: 'PUT',
         headers: {
           'if-none-match': '*',
-          'content-type': 'image/webp',
+          'content-type': contentType(key),
           'cache-control': 'public, max-age=31536000, immutable',
           'content-md5': createHash('md5').update(bytes).digest('base64'),
           'x-amz-content-sha256': createHash('sha256').update(bytes).digest('hex'),

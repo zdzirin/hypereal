@@ -1,5 +1,6 @@
 import type { Exhibition } from '../shared/museum'
 import { PROCESSION, TENANT } from '../shared/rooms'
+import { OPENING_ARTIFACTS, OPENING_MATERIALS } from './opening-assets'
 
 type Plate = [title: string, ratio: number, alt: string, label: string, reverse: string]
 
@@ -13,7 +14,7 @@ function cycle(
   medium: string,
   plates: Plate[],
 ): Exhibition {
-  return {
+  const exhibit: Exhibition = {
     id,
     title,
     intro,
@@ -30,6 +31,9 @@ function cycle(
       image: '/art/' + key + '-' + (index + 1),
     })),
   }
+  if (OPENING_MATERIALS[id]) exhibit.materials = OPENING_MATERIALS[id]
+  if (OPENING_ARTIFACTS[id]) exhibit.artifact = OPENING_ARTIFACTS[id]
+  return exhibit
 }
 
 export const series = [

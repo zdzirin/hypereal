@@ -14,8 +14,14 @@ try {
   const keys = inventory(archive)
   // Validate the full source inventory before the first remote write.
   let bytes = 0
-  for (const key of keys) bytes += (await stat(localFile(archive, key))).size
-  console.log(`${keys.length} WebPs · ${bytes} bytes · ${keys.length / 3} artworks`)
+  let webps = 0
+  let glbs = 0
+  for (const key of keys) {
+    bytes += (await stat(localFile(archive, key))).size
+    if (key.endsWith('.glb')) glbs++
+    else webps++
+  }
+  console.log(`${webps} WebPs · ${glbs} GLBs · ${bytes} bytes · ${keys.length} objects`)
   if (mode === '--inventory') {
     console.log('Local inventory only. No network requests.')
   } else {

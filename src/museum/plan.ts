@@ -1,4 +1,5 @@
-import { DELTA, doorWall, type Gate, type Outlook } from './labyrinth'
+import type { Viewpoint } from '../../shared/museum'
+import { DELTA, doorWall, type Gate } from './labyrinth'
 
 // Metres, clockwise from the front wall. Each of the four diagonal walls can open.
 export const APOTHEM = 7.35
@@ -144,28 +145,22 @@ export function smooth(t: number) {
 }
 
 // Turn to the water once the visitor has cleared the stone reveal.
-export function bridgeView(
-  side: Gate,
-  progress = 1,
-  piece: Outlook['piece'] = 'silk',
-  aspect = 1,
-): Pose {
+export function bridgeView(side: Gate, progress = 1, view?: Viewpoint, aspect = 1): Pose {
+  const {
+    yaw,
+    pitch,
+    setback = 0.44,
+    aspectMargin = 0,
+    lateralMargin = 0,
+  } = view ?? { yaw: -OCTANT + side * 0.017, pitch: 0.094 }
   const from = THRESHOLD - 0.16
-  const u = from + (INTERVAL / 2 - 0.44 - from) * smooth(progress)
+  const u = from + (INTERVAL / 2 - setback - from) * smooth(progress)
   const t = smooth((progress - 0.27) / 0.73)
   const bearing = heading(side)
-  // Frame the empty sea on the left, like Fial's sixth canvas.
-  const margin = Math.min(0.17, Math.max(0, (aspect - 0.7) * 0.183))
-  const yaw =
-    piece === 'chair'
-      ? heading(-1) - margin
-      : piece === 'procession'
-        ? heading(1)
-        : -OCTANT + side * 0.017
-  const pitch = piece === 'chair' ? -0.17 : piece === 'procession' ? 0.105 : 0.094
+  const margin = Math.min(aspectMargin, Math.max(0, (aspect - 0.7) * 0.183))
   return {
-    ...gatePoint(side, u, piece === 'chair' ? -margin * 4.8 * t : 0),
-    yaw: bearing + wrap(yaw - bearing) * t,
+    ...gatePoint(side, u, -margin * lateralMargin * t),
+    yaw: bearing + wrap(yaw - margin - bearing) * t,
     pitch: 0.028 + t * (pitch - 0.028),
   }
 }

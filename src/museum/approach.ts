@@ -73,9 +73,18 @@ export class Approach {
     return object
   }
   private async texture(name: string) {
-    const texture = this.own(await new T.TextureLoader().loadAsync('/architecture/' + name + '.webp'))
-    texture.wrapS = texture.wrapT = T.RepeatWrapping
-    texture.anisotropy = 4
+    const sky = name.startsWith('horizon-')
+    const suffix = sky ? '.webp?v=4k' : '.webp'
+    const texture = this.own(await new T.TextureLoader().loadAsync('/architecture/' + name + suffix))
+    if (sky) {
+      texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping
+      texture.generateMipmaps = false
+      texture.minFilter = T.LinearFilter
+      texture.magFilter = T.LinearFilter
+    } else {
+      texture.wrapS = texture.wrapT = T.RepeatWrapping
+      texture.anisotropy = 4
+    }
     return texture
   }
   setLight(light: boolean) {

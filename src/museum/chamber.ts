@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Exhibition, Work } from '../../shared/museum'
+import type { Ceiling, Exhibition, Finish, Work } from '../../shared/museum'
 import { ENTRANCE, randomSource } from '../../shared/rooms'
 import { doorWall, type Gate } from './labyrinth'
 import { artwork } from '../images'
@@ -58,6 +58,8 @@ const finishes = [
   { wall: [0.133, 0.265, 0.245], lamp: '#e2f6e3', inlay: '#d7d4b3' }, // sea glass
   { wall: [0.092, 0.093, 0.079], lamp: '#ffcc44', inlay: '#ecba52' }, // eclipse
 ]
+const ceilings: Record<Ceiling, number> = { drum: 0, radial: 1, lattice: 2, ribs: 3, eclipse: 4 }
+
 function finish(id: string) {
   const fitted: Record<string, number> = {
     [ENTRANCE]: 0,
@@ -140,11 +142,20 @@ export class Chamber {
   private stone: T.Texture
   private panels: T.MeshBasicMaterial[] = []
   private finish: number
+  private ceilingStyle: number
+  private materialKey?: string
+  private wall: ReturnType<Chamber['surface']>
+  private exterior: ReturnType<Chamber['surface']>
 
   constructor(options: ChamberOptions) {
     this.options = options
     const { exhibit } = options
     this.finish = finish(exhibit.id)
+    const { materials } = exhibit
+    this.materialKey = JSON.stringify(materials)
+    this.ceilingStyle = materials ? ceilings[materials.ceiling] : this.finish
+    this.wall = this.surface(materials?.wall)
+    this.exterior = this.surface(materials?.exterior)
     this.concrete = options.concrete
     this.stone = options.stone
     this.ceiling()
@@ -160,6 +171,10 @@ export class Chamber {
     this.ready = Promise.all(this.jobs).then(() => {
       if (this.active) for (const index of this.upgrades) void this.loadImage(index, false)
     })
+  }
+
+  matches(gates: Gate[], materials: Exhibition['materials']) {
+    return this.gates.join() === gates.join() && this.materialKey === JSON.stringify(materials)
   }
 
   get gates() {
@@ -178,6 +193,40 @@ export class Chamber {
     this.resources.clear()
     this.scene.clear()
     this.targets.length = 0
+  }
+
+  // Share the uniform objects across every face. A partial pair must never
+  // switch a room away from its procedural finish.
+  private surface(finish?: Finish) {
+    const surface = {
+      map: { value: null as T.Texture | null },
+      normal: { value: null as T.Texture | null },
+      repeat: { value: finish?.repeat ?? 1 },
+      strength: { value: finish?.strength ?? 0 },
+      loaded: { value: false },
+    }
+    if (!finish?.map || !finish.normal) return surface
+    const load = async (url: string) => {
+      const texture = this.own(await this.loader.loadAsync(url))
+      texture.colorSpace = T.NoColorSpace
+      texture.wrapS = texture.wrapT = T.RepeatWrapping
+      texture.anisotropy = 4
+      return texture
+    }
+    this.jobs.push(
+      Promise.all([load(finish.map), load(finish.normal)])
+        .then(([map, normal]) => {
+          if (!this.active) return
+          surface.map.value = map
+          surface.normal.value = normal
+          surface.loaded.value = true
+          this.options.update()
+        })
+        .catch(() => {
+          if (this.active) console.warn('Surface finish unavailable', finish.map)
+        }),
+    )
+    return surface
   }
 
   private mesh(
@@ -229,7 +278,8 @@ export class Chamber {
 
   private ceiling() {
     const { light } = this.options
-    const style = finishes[this.finish]
+    const { materials } = this.options.exhibit
+    const style = materials ?? finishes[this.ceilingStyle]
     const shell = this.mesh(
       this.scene,
       new T.RingGeometry(3.655, (APOTHEM + 0.025) / Math.cos(OCTANT / 2), 8, 1, Math.PI / 8),
@@ -308,10 +358,10 @@ export class Chamber {
     ring(3.7, 3.8, HEIGHT - 0.12, light ? '#a59986' : '#392e22')
     ring(3.48, 3.52, HEIGHT - 0.095, '#b8a381')
     // The eclipse room has an opaque disc hanging under a gold oculus.
-    if (this.finish === 4) {
+    if (this.ceilingStyle === 4) {
       ring(0, 2.94, HEIGHT - 0.32, '#151715')
-      ring(2.94, 3.28, HEIGHT - 0.3, '#ffc33c')
-      ring(3.28, 3.32, HEIGHT - 0.31, '#f9eac1')
+      ring(2.94, 3.28, HEIGHT - 0.3, materials?.lamp ?? '#ffc33c')
+      ring(3.28, 3.32, HEIGHT - 0.31, materials?.inlay ?? '#f9eac1')
       for (let i = 0; i < 48; i++) {
         const m = i % 2 ? 0.65 : 1.45
         this.detail(
@@ -325,18 +375,19 @@ export class Chamber {
       }
     }
     // An oak lattice under the light well, or a series of vaulted ribs.
-    if (this.finish === 2 || this.finish === 3) {
-      const spacing = this.finish === 2 ? 0.67 : 1.23
-      const shade = this.finish === 2 ? '#28150e' : '#36544f'
+    if (this.ceilingStyle === 2 || this.ceilingStyle === 3) {
+      const spacing = this.ceilingStyle === 2 ? 0.67 : 1.23
+      const shade = materials?.trim ?? (this.ceilingStyle === 2 ? '#28150e' : '#36544f')
       for (let i = -Math.floor(6.9 / spacing); i <= Math.floor(6.9 / spacing); i++) {
         const x = i * spacing
         const length = 2 * Math.min(APOTHEM, APOTHEM * Math.SQRT2 - Math.abs(x))
         this.box(this.scene, shade, 0.13, 0.32, length, x, HEIGHT - 0.34, 0)
-        if (this.finish === 2) this.box(this.scene, '#683d25', 0.08, 0.025, length, x, HEIGHT - 0.506, 0)
+        if (this.ceilingStyle === 2)
+          this.box(this.scene, '#683d25', 0.08, 0.025, length, x, HEIGHT - 0.506, 0)
         else this.box(this.scene, '#b7ccc2', length, 0.091, 0.05, 0, HEIGHT - 0.545, x)
       }
     }
-    if (this.finish === 1) {
+    if (this.ceilingStyle === 1) {
       for (let i = 0; i < 32; i++) {
         const theta = (i * Math.PI) / 16
         const d = APOTHEM / Math.cos(theta - Math.round(theta / OCTANT) * OCTANT)
@@ -347,7 +398,7 @@ export class Chamber {
             .rotateX(0.12)
             .translate(0, 0, (d + 3.55) * 0.5)
             .rotateY(theta),
-          '#182e41',
+          materials?.trim ?? '#182e41',
           0,
           HEIGHT - 0.38,
           0,
@@ -358,17 +409,26 @@ export class Chamber {
       const group = wallGroup(i * OCTANT)
       const deep = light ? '#534d44' : '#100f0e'
       this.box(group, deep, SPAN, 0.081, 0.08, 0, HEIGHT - 0.025, 0.02)
-      this.box(group, light ? '#81786b' : '#302921', SPAN, 0.16, 0.22, 0, HEIGHT - 0.15, 0.095)
+      this.box(
+        group,
+        materials?.trim ?? (light ? '#81786b' : '#302921'),
+        SPAN,
+        0.16,
+        0.22,
+        0,
+        HEIGHT - 0.15,
+        0.095,
+      )
       this.box(group, style.inlay, SPAN, 0.027, 0.16, 0, HEIGHT - 0.244, 0.049)
       this.box(group, deep, SPAN, 0.024, 0.05, 0, HEIGHT - 0.274, 0.013)
-      if (this.finish === 2) {
+      if (this.ceilingStyle === 2) {
         this.box(group, '#351c13', SPAN, 0.33, 0.25, 0, HEIGHT - 0.459, 0.11)
         this.box(group, '#a8854b', SPAN, 0.02, 0.26, 0, HEIGHT - 0.63, 0.11)
       }
-      if (this.finish === 1 || this.finish === 3) {
+      if (this.ceilingStyle === 1 || this.ceilingStyle === 3) {
         this.box(
           group,
-          this.finish === 1 ? '#344857' : '#5b6d66',
+          this.ceilingStyle === 1 ? '#344857' : '#5b6d66',
           SPAN,
           0.285,
           0.152,
@@ -393,7 +453,7 @@ export class Chamber {
           this.detail(
             group,
             new T.CylinderGeometry(0.059, 0.059, 0.014, 16).rotateX(0.48),
-            '#ffebc6',
+            materials?.lamp ?? '#ffebc6',
             x,
             HEIGHT - 0.238,
             1.661,
@@ -403,9 +463,25 @@ export class Chamber {
     }
   }
 
-  private plaster(parent: T.Object3D, frame?: T.Vector4, depth = 0) {
+  private plasterMaterial(parent: T.Object3D, frame?: T.Vector4, depth = 0, width = SPAN) {
     const { light } = this.options
+    const { materials } = this.options.exhibit
+    const extColor = materials?.exteriorTint
+      ? new T.Color(materials.exteriorTint).convertLinearToSRGB()
+      : new T.Color()
     const uniforms = {
+      wallMap: this.wall.map,
+      wallNormal: this.wall.normal,
+      wallRepeat: this.wall.repeat,
+      wallStrength: this.wall.strength,
+      hasWall: this.wall.loaded,
+      extMap: this.exterior.map,
+      extNormal: this.exterior.normal,
+      extRepeat: this.exterior.repeat,
+      extStrength: this.exterior.strength,
+      extTint: { value: new T.Vector3(extColor.r, extColor.g, extColor.b) },
+      hasExtTint: { value: Boolean(materials?.exteriorTint) },
+      hasExt: this.exterior.loaded,
       day: { value: Number(light) },
       gate: { value: frame ? 0 : 1 },
       depth: { value: depth },
@@ -413,16 +489,22 @@ export class Chamber {
       stone: { value: light ? this.stone : this.concrete },
       tint: { value: new T.Vector3(...finishes[this.finish].wall) },
       finish: { value: this.finish },
-      w: { value: SPAN },
+      w: { value: width },
       h: { value: HEIGHT },
       frame: { value: frame ?? new T.Vector4() },
     }
-    const material = new T.ShaderMaterial({
+    return new T.ShaderMaterial({
       vertexShader: surfaceVertex,
       fragmentShader: wallFragment,
       uniforms,
       side: T.DoubleSide,
     })
+  }
+
+  private plaster(parent: T.Object3D, frame?: T.Vector4, depth = 0) {
+    const { light } = this.options
+    const { materials } = this.options.exhibit
+    const material = this.plasterMaterial(parent, frame, depth)
     this.mesh(
       parent,
       frame ? new T.PlaneGeometry(SPAN + 0.006, HEIGHT) : portalFace(),
@@ -434,20 +516,22 @@ export class Chamber {
     )
     if (depth > 0) return
     // Corner reveal and two small base grooves.
-    if (frame && this.finish) {
-      const wood = this.finish === 2
-      const trim = wood
-        ? '#482315'
-        : this.finish === 4
-          ? '#775a26'
-          : this.finish === 3
-            ? '#6e8880'
-            : '#2f4b61'
+    if (frame && this.ceilingStyle) {
+      const wood = this.ceilingStyle === 2
+      const trim =
+        materials?.trim ??
+        (wood
+          ? '#482315'
+          : this.ceilingStyle === 4
+            ? '#775a26'
+            : this.ceilingStyle === 3
+              ? '#6e8880'
+              : '#2f4b61')
       for (const side of [-1, 1]) {
         this.box(parent, trim, 0.115, HEIGHT, 0.13, side * (SPAN / 2 - 0.075), HEIGHT / 2, 0.05)
         this.box(
           parent,
-          finishes[this.finish].inlay,
+          materials?.inlay ?? finishes[this.ceilingStyle].inlay,
           0.014,
           HEIGHT,
           0.024,
@@ -456,9 +540,18 @@ export class Chamber {
           0.02,
         )
       }
-      if (wood || this.finish === 3) {
+      if (wood || this.ceilingStyle === 3) {
         this.box(parent, trim, SPAN, 0.066, 0.078, 0, 0.514, 0.03)
-        this.box(parent, finishes[this.finish].inlay, SPAN, 0.01, 0.086, 0, 0.549, 0.035)
+        this.box(
+          parent,
+          materials?.inlay ?? finishes[this.ceilingStyle].inlay,
+          SPAN,
+          0.01,
+          0.086,
+          0,
+          0.549,
+          0.035,
+        )
       }
     }
     const seam = light ? '#655e52' : '#171515'
@@ -467,8 +560,26 @@ export class Chamber {
     const sides = frame ? [0] : [-1, 1]
     for (const side of sides) {
       const x = side * (SPAN - width) * 0.5
-      this.box(parent, light ? '#675d4d' : '#090907', width, 0.074, 0.027, x, 0.037, 0.007)
-      this.box(parent, light ? '#b8a688' : '#634e38', width, 0.008, 0.036, x, 0.078, 0.009)
+      this.box(
+        parent,
+        materials?.trim ?? (light ? '#675d4d' : '#090907'),
+        width,
+        0.074,
+        0.027,
+        x,
+        0.037,
+        0.007,
+      )
+      this.box(
+        parent,
+        materials?.inlay ?? (light ? '#b8a688' : '#634e38'),
+        width,
+        0.008,
+        0.036,
+        x,
+        0.078,
+        0.009,
+      )
     }
   }
 
@@ -610,10 +721,18 @@ export class Chamber {
     // A deep exterior casing. Seen from the causeway the openings are cut into a
     // single cast block with an apron below the water line.
     this.plaster(wall, undefined, 3.15)
-    const casing = light ? '#a49782' : '#282420'
-    for (const side of [-1, 1]) {
-      this.box(wall, casing, 0.05, HEIGHT, 3.15, (side * SPAN) / 2, HEIGHT * 0.5, -1.575)
+    for (const s of [-1, 1]) {
+      const cheek = this.mesh(
+        wall,
+        new T.PlaneGeometry(3.15, HEIGHT),
+        this.plasterMaterial(wall, new T.Vector4(), 3.15, 3.15),
+        (s * SPAN) / 2,
+        HEIGHT * 0.5,
+        -1.575,
+      )
+      cheek.rotation.y = (s * Math.PI) / 2
     }
+    const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
     this.box(wall, casing, SPAN, 0.06, 3.15, 0, HEIGHT - 0.022, -1.575)
     this.detail(
       wall,

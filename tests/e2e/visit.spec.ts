@@ -517,10 +517,17 @@ test('mouse mode enables first-person look and releases cleanly on Escape and ov
   })
   await expect.poll(bearing).not.toBe(initialBearing)
 
-  // WASD walking coexists with mouse mode
+  // WASD walking, Shift+W sprinting, and Space jumping coexist with mouse mode
   await page.keyboard.down('KeyW')
   await page.waitForTimeout(80)
   await page.keyboard.up('KeyW')
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.down('KeyW')
+  await page.waitForTimeout(80)
+  await page.keyboard.up('KeyW')
+  await page.keyboard.up('ShiftLeft')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(80)
   await expect(mouseButton).toHaveAttribute('aria-pressed', 'true')
 
   // Escape while locked exits mouse mode without leaving the museum
@@ -529,6 +536,14 @@ test('mouse mode enables first-person look and releases cleanly on Escape and ov
   await expect(page.locator('.walk-reticle')).toHaveCount(0)
   await expect(page.locator('.walk-tip')).toContainText('Drag to look · Click to move')
   await expect(page).toHaveURL(/museum\/2026-12-11$/)
+
+  // F shortcut enters mouse mode and Escape exits cleanly
+  await page.keyboard.press('f')
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.walk-reticle')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.walk-reticle')).toHaveCount(0)
 
   // Native unlock before Escape keydown (plus repeat) also never navigates away
   await mouseButton.click()

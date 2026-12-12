@@ -444,13 +444,14 @@ test('R2 copies are conditional, retryable and compared byte for byte', async ()
 })
 
 test('both artwork URL families keep tomorrow, partial prints and unknown objects private', async (t) => {
-  const { serveArt, inventory } = await import('../server/media')
+  const { serveArt, inventory, filesFor } = await import('../server/media')
   const { default: express } = await import('express')
   const archive = create(t)
   await new Publisher(archive, studio()).publish(date)
   const files = inventory(archive)
   assert.equal(files.length, new Set(files).size)
-  assert.equal(files.length, (opening.length * 6 + 7 + 6) * 3)
+  const openingCount = new Set(opening.flatMap(filesFor)).size
+  assert.equal(files.length, openingCount + 7 * 3 + 6 * 3)
   let day = '2027-03-14'
   const reads: string[] = []
   const app = express()
@@ -476,6 +477,8 @@ test('both artwork URL families keep tomorrow, partial prints and unknown object
   const base = 'http://127.0.0.1:' + address.port
   for (const path of [
     '/editions/' + date + '/0.webp',
+    '/editions/' + date + '/wall.webp',
+    '/editions/' + date + '/artifact.glb',
     '/art/not-in-the-catalogue.webp',
     '/editions/2027-01-01/1-sm.webp',
   ]) {
@@ -483,10 +486,190 @@ test('both artwork URL families keep tomorrow, partial prints and unknown object
   }
   assert.equal(reads.length, 0)
   day = date
+  // Published legacy daily show has no materials or artifact, so staged/absent files stay 404
+  for (const path of ['/editions/' + date + '/wall.webp', '/editions/' + date + '/artifact.glb']) {
+    assert.equal((await fetch(base + path)).status, 404)
+  }
+  assert.equal(reads.length, 0)
   for (const path of ['/editions/' + date + '/0.webp', '/art/second-fold-sm.webp']) {
     const response = await fetch(base + path)
     assert.equal(response.headers.get('content-type'), 'image/webp')
     assert.equal(await response.text(), 'private copy')
   }
-  assert.equal(reads.length, 2)
+  const glbResponse = await fetch(base + '/art/air-silk.glb')
+  assert.equal(glbResponse.status, 200)
+  assert.equal(glbResponse.headers.get('content-type'), 'model/gltf-binary')
+  assert.equal(reads.length, 3)
+})
+
+function makeMinimalGlb(extra?: Record<string, unknown>) {
+  const json = Buffer.from(
+    JSON.stringify({
+      asset: { version: '2.0' },
+      meshes: [{ primitives: [] }],
+      ...extra,
+    }),
+  )
+  const pad = (4 - (json.length % 4)) % 4
+  const chunk = Buffer.concat([json, Buffer.alloc(pad, 0x20)])
+  const header = Buffer.alloc(20)
+  header.writeUInt32LE(0x46546c67, 0)
+  header.writeUInt32LE(2, 4)
+  header.writeUInt32LE(20 + chunk.length, 8)
+  header.writeUInt32LE(chunk.length, 12)
+  header.writeUInt32LE(0x4e4f534a, 16)
+  return Buffer.concat([header, chunk])
+}
+
+const architecturalValue = exhibitionPlan.parse({
+  ...value,
+  architecture: {
+    wall: 'Quiet dark ash-grey mineral lime plaster with fine stone grain',
+    floor: 'Honed charcoal basalt flagstones with fine mica flecks',
+    exterior: 'Salt-weathered coastal concrete masonry with vertical striations',
+    lamp: '#e6d3ae',
+    inlay: '#be9d73',
+    trim: '#302921',
+    ceiling: 'drum',
+  },
+})
+
+test('architectural plan prints 6 works + 3 seamless materials (24 files), resumes normals locally, and uploads to R2', async (t) => {
+  const { filesFor } = await import('../server/media')
+  const archive = create(t)
+  const squarePng = sharp({
+    create: { width: 512, height: 512, channels: 3, background: '#5a635e' },
+  })
+    .png()
+    .toBuffer()
+  const calls: { ratio: string; size?: '1K' | '2K' }[] = []
+  const artist = {
+    balance: async () => ({ limit: 100, limit_remaining: 99, limit_reset: null, usage: 1 }),
+    plan: async () => ({ value: architecturalValue, cost: 0.01 }),
+    image: async (_prompt: string, ratio: string, size?: '1K' | '2K') => {
+      calls.push({ ratio, size })
+      return { bytes: await squarePng, cost: 0.06 }
+    },
+  }
+  const remote = new Map<string, Buffer>()
+  let online = false
+  const publisher = new Publisher(archive, artist, 100, {
+    async put(key, bytes) {
+      if (!online && remote.size === 19) throw Error('R2 offline')
+      if (remote.has(key)) {
+        assert.deepEqual(bytes, remote.get(key))
+        return 'unchanged'
+      }
+      remote.set(key, bytes)
+      return 'copied'
+    },
+    async get(key) {
+      return remote.get(key)
+    },
+  })
+  await assert.rejects(publisher.publish(date), /R2 offline/)
+  assert.equal(calls.length, 9)
+  assert.deepEqual(
+    calls.slice(6),
+    [
+      { ratio: '1:1', size: '1K' },
+      { ratio: '1:1', size: '1K' },
+      { ratio: '1:1', size: '1K' },
+    ],
+  )
+  // Delete a derived normal map to verify zero-spend local rebuild on resume
+  const wallNormal = join(archive.images, date, 'wall-normal.webp')
+  unlinkSync(wallNormal)
+  archive.db.exec('UPDATE jobs SET retry_at=0')
+  online = true
+  const show = await publisher.publish(date)
+  assert.ok(show)
+  assert.equal(show.source, 'daily')
+  assert.ok(show.materials)
+  assert.equal(show.materials.ceiling, 'drum')
+  assert.match(show.materials.exteriorTint ?? '', /^#[0-9a-f]{6}$/)
+  assert.equal(calls.length, 9)
+  assert.ok(existsSync(wallNormal))
+  assert.equal(filesFor(show).length, 24)
+  assert.equal(remote.size, 24)
+})
+
+test('material budget exhaustion preserves the completed daily paintings with procedural finishes', async (t) => {
+  const archive = create(t)
+  const png = sharp({ create: { width: 512, height: 512, channels: 3, background: '#886644' } })
+    .png()
+    .toBuffer()
+  let images = 0
+  const artist = {
+    balance: async () => ({
+      limit: 100,
+      limit_remaining: images >= 6 ? 0.2 : 99,
+      limit_reset: null,
+      usage: images >= 6 ? 99.8 : 1,
+    }),
+    plan: async () => ({ value: architecturalValue, cost: 0.01 }),
+    image: async () => {
+      images++
+      return { bytes: await png, cost: 0.06 }
+    },
+  }
+  const show = await new Publisher(archive, artist).publish(date)
+  assert.ok(show)
+  assert.equal(show.source, 'daily')
+  assert.equal(show.works.length, 6)
+  assert.equal(show.materials, undefined)
+  assert.equal(images, 6)
+})
+
+test('validateGlb enforces GLB v2 self-contained safety and Sculptor stage attaches artifact.glb', async (t) => {
+  const { validateGlb } = await import('../server/print')
+  const { filesFor } = await import('../server/media')
+  assert.throws(() => validateGlb(Buffer.from('not a glb')), /Invalid GLB|out of bounds/)
+  assert.throws(
+    () => validateGlb(makeMinimalGlb({ buffers: [{ uri: 'https://evil.example/a.bin' }] })),
+    /External GLB/,
+  )
+  const validGlb = makeMinimalGlb()
+  validateGlb(validGlb)
+
+  const archive = create(t)
+  const artist = studio()
+  const remote = new Map<string, Buffer>()
+  const sculptor = {
+    reservation: 0.5,
+    async sculpt() {
+      return { bytes: validGlb, cost: 0.12 }
+    },
+  }
+  const publisher = new Publisher(
+    archive,
+    artist,
+    100,
+    {
+      async put(key, bytes) {
+        remote.set(key, bytes)
+        return 'copied'
+      },
+      async get(key) {
+        return remote.get(key)
+      },
+    },
+    sculptor,
+  )
+  const show = await publisher.publish(date)
+  assert.ok(show?.artifact)
+  assert.equal(show.artifact.url, `/editions/${date}/artifact.glb`)
+  assert.ok(filesFor(show).includes(`/editions/${date}/artifact.glb`))
+  assert.ok(remote.has(`/editions/${date}/artifact.glb`))
+})
+
+test('Archive.updateExhibition invalidates cached snapshot revision immediately', async (t) => {
+  const archive = create(t)
+  await new Publisher(archive, studio()).publish(date)
+  const before = archive.snapshot(date)
+  const show = archive.get(date)!
+  archive.updateExhibition(date, { ...show, intro: 'Updated pavilion metadata.' })
+  const after = archive.snapshot(date)
+  assert.notEqual(after.tag, before.tag)
+  assert.ok(after.body.toString().includes('Updated pavilion metadata.'))
 })

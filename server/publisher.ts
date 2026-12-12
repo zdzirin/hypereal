@@ -2,17 +2,43 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import type { Exhibition, Work } from '../shared/museum'
+import type { Artifact, Exhibition, Materials, Surface, Work } from '../shared/museum'
 import { museumDate } from '../shared/museum'
 import { studiesFor } from '../shared/rooms'
 import { Archive, BudgetReached, RESERVATION, USD_LIMIT, type Lease } from './archive'
-import { curatorialBrief, printBrief, formatFor, referenceIndex, type Plan } from './curator'
+import {
+  MATERIAL_DEFAULTS,
+  curatorialBrief,
+  formatFor,
+  materialBrief,
+  printBrief,
+  referenceIndex,
+  type ArchitecturePlan,
+  type Plan,
+} from './curator'
 import type { OpenRouter } from './openrouter'
-import { printImage, restoreCopies } from './print'
+import { printImage, printMaterial, restoreCopies, restoreMaterialNormal, saveGlb } from './print'
 import { filesFor, localFile } from './media'
 import type { Storage } from './r2'
 
 type Artist = Pick<OpenRouter, 'balance' | 'plan' | 'image'>
+
+export interface Sculptor {
+  reservation: number
+  sculpt(input: {
+    day: string
+    prompt: string
+    image: Buffer
+    signal: AbortSignal
+  }): Promise<{
+    bytes: Buffer
+    cost?: number
+    title?: string
+    alt?: string
+  }>
+}
+
+const SURFACES: readonly Surface[] = ['wall', 'floor', 'exterior']
 
 export class Publisher {
   constructor(
@@ -20,26 +46,28 @@ export class Publisher {
     private artist?: Artist,
     private budget = USD_LIMIT,
     private bucket?: Storage,
+    private sculptor?: Sculptor,
   ) {}
 
   private async order<T extends { cost?: number }>(
     lease: Lease,
     stage: string,
     request: (artist: Artist) => Promise<T>,
+    reservationAmount = RESERVATION,
   ): Promise<T> {
     if (
       !this.artist ||
       !Number.isFinite(this.budget) ||
-      this.archive.spend() + RESERVATION > Math.min(USD_LIMIT, this.budget)
+      this.archive.spend() + reservationAmount > Math.min(USD_LIMIT, this.budget)
     ) {
       throw new BudgetReached('Local edition')
     }
     this.archive.renew(lease)
     const account = await this.artist.balance()
-    if (Math.min(account.limit_remaining ?? Infinity, USD_LIMIT - account.usage) < RESERVATION) {
+    if (Math.min(account.limit_remaining ?? Infinity, USD_LIMIT - account.usage) < reservationAmount) {
       throw new BudgetReached('Provider budget reached')
     }
-    const reservation = this.archive.reserve(lease, stage, this.budget)
+    const reservation = this.archive.reserve(lease, stage, this.budget, reservationAmount)
     const result = await request(this.artist)
     this.archive.settle(reservation, result.cost)
     return result
@@ -82,6 +110,111 @@ export class Publisher {
     return { ...label, ratio, image: `/editions/${lease.day}/${index}` }
   }
 
+  private async printSurface(lease: Lease, arch: ArchitecturePlan, surface: Surface) {
+    const base = join(this.archive.images, lease.day, surface)
+    let tint: string
+    if (existsSync(base + '.webp')) {
+      if (!existsSync(base + '-normal.webp')) {
+        tint = (await restoreMaterialNormal(base)).tint
+      } else {
+        const { data, info } = await sharp(base + '.webp').removeAlpha().raw().toBuffer({ resolveWithObject: true })
+        let r = 0,
+          g = 0,
+          b = 0
+        const count = info.width * info.height
+        for (let i = 0; i < count; i++) {
+          r += data[i * 3]
+          g += data[i * 3 + 1]
+          b += data[i * 3 + 2]
+        }
+        const hex = (v: number) => Math.max(0, Math.min(255, Math.round(v / count))).toString(16).padStart(2, '0')
+        tint = '#' + hex(r) + hex(g) + hex(b)
+      }
+    } else {
+      const result = await this.order(lease, 'material-' + surface, (client) =>
+        client.image(materialBrief(arch[surface], surface), '1:1', '1K'),
+      )
+      this.archive.renew(lease)
+      tint = (await printMaterial(result.bytes, base)).tint
+    }
+    return {
+      finish: {
+        map: `/editions/${lease.day}/${surface}.webp`,
+        normal: `/editions/${lease.day}/${surface}-normal.webp`,
+        ...MATERIAL_DEFAULTS[surface],
+      },
+      tint,
+    }
+  }
+
+  private async buildMaterials(lease: Lease, plan: Plan): Promise<Materials | undefined> {
+    if (!plan.architecture || plan.materialsSkipped) return undefined
+    try {
+      const wall = await this.printSurface(lease, plan.architecture, 'wall')
+      const floor = await this.printSurface(lease, plan.architecture, 'floor')
+      const exterior = await this.printSurface(lease, plan.architecture, 'exterior')
+      return {
+        wall: wall.finish,
+        floor: floor.finish,
+        exterior: exterior.finish,
+        exteriorTint: exterior.tint,
+        lamp: plan.architecture.lamp,
+        inlay: plan.architecture.inlay,
+        trim: plan.architecture.trim,
+        ceiling: plan.architecture.ceiling,
+      }
+    } catch (error) {
+      // Material stage is optional: preserve completed paintings and never count
+      // toward the three-strike artwork fallback or re-attempt on storage retries.
+      plan.materialsSkipped = true
+      this.archive.savePlan(lease, plan)
+      if (!(error instanceof BudgetReached)) {
+        console.warn('Architectural material generation skipped:', error instanceof Error ? error.message : '')
+      }
+      return undefined
+    }
+  }
+
+  private async buildArtifact(lease: Lease, plan: Plan): Promise<Artifact | undefined> {
+    if (!this.sculptor) return undefined
+    const file = join(this.archive.images, lease.day, 'artifact.glb')
+    const url = `/editions/${lease.day}/artifact.glb`
+    if (!existsSync(file)) {
+      try {
+        const reservation = this.archive.reserve(
+          lease,
+          'artifact',
+          this.budget,
+          this.sculptor.reservation,
+        )
+        const source = await readFile(join(this.archive.images, lease.day, '0.webp'))
+        const result = await this.sculptor.sculpt({
+          day: lease.day,
+          prompt: `${plan.works[0].title}: ${plan.works[0].alt}`,
+          image: source,
+          signal: AbortSignal.timeout(180_000),
+        })
+        this.archive.settle(reservation, result.cost)
+        await saveGlb(result.bytes, file)
+      } catch (error) {
+        if (!(error instanceof BudgetReached)) {
+          console.warn('Outdoor artifact generation skipped:', error instanceof Error ? error.message : '')
+        }
+        return undefined
+      }
+    }
+    return {
+      url,
+      title: plan.works[0].title,
+      alt: plan.works[0].alt,
+      gate: 1,
+      offset: [16, 0, -10],
+      shader: 'standard',
+      motion: 'float',
+      view: { yaw: -Math.PI / 4, pitch: 0.06 },
+    }
+  }
+
   private async create(lease: Lease): Promise<Exhibition> {
     const { day } = lease
     let plan = this.archive.plan(day)
@@ -105,7 +238,12 @@ export class Publisher {
     // Sequential on purpose. Only one paid call can be outstanding for this day.
     const works: Work[] = []
     for (let i = 0; i < plan.works.length; i++) works.push(await this.print(lease, plan, i))
-    return { id: day, title: plan.title, intro: plan.intro, source: 'daily', works }
+    const materials = await this.buildMaterials(lease, plan)
+    const artifact = await this.buildArtifact(lease, plan)
+    const exhibit: Exhibition = { id: day, title: plan.title, intro: plan.intro, source: 'daily', works }
+    if (materials) exhibit.materials = materials
+    if (artifact) exhibit.artifact = artifact
+    return exhibit
   }
 
   async publish(day = museumDate()) {
@@ -141,6 +279,8 @@ export class Publisher {
     }
   }
 }
+
+export { SURFACES }
 
 /** Begin a half hour before the local midnight. A sleeping host catches up on wake.
  * All public reads are limited to dates that have actually arrived. */

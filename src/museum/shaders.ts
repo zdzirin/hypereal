@@ -9,7 +9,11 @@ export const surfaceVertex = /* glsl */ `
   varying vec2 tex;
   varying vec3 local;
   varying vec3 world;
+  varying vec3 wallT;
+  varying vec3 wallN;
   void main(){
+    wallT=normalize(modelMatrix[0].xyz);
+    wallN=normalize(mat3(modelMatrix)*normal);
     tex=uv;
     local=position;
     world=(modelMatrix * vec4(position,1.)).xyz;
@@ -56,6 +60,29 @@ export const wallFragment = /* glsl */ `
   uniform vec4 frame;
   uniform vec3 tint;
   uniform float finish;
+  varying vec3 wallT;
+  varying vec3 wallN;
+  uniform sampler2D wallMap;
+  uniform sampler2D wallNormal;
+  uniform float wallRepeat;
+  uniform float wallStrength;
+  uniform bool hasWall;
+  uniform sampler2D extMap;
+  uniform sampler2D extNormal;
+  uniform float extRepeat;
+  uniform float extStrength;
+  uniform vec3 extTint;
+  uniform bool hasExtTint;
+  uniform bool hasExt;
+
+  // Preserve the hand-graded light at a flat texel while letting grazing light catch relief.
+  float relief(vec3 n, vec3 base, vec3 L) {
+    return clamp(1. + 0.92 * (dot(n, L) - dot(base, L)), 0.62, 1.38);
+  }
+  float sheen(vec3 n, vec3 V, vec3 L, float power) {
+    vec3 H = normalize(L + V);
+    return pow(max(0., dot(n, H)), power);
+  }
   ${noise}
   void main(){
     float x=local.x;
@@ -66,18 +93,49 @@ export const wallFragment = /* glsl */ `
     float grain=texture2D(stone,uv).r;
     float grit=texture2D(stone,uv*3.1).r;
     float albedo=.96 + (grain-.69)*.88 + (grit-.65)*.24;
+    bool exterior=(!gl_FrontFacing && gate<.5) || depth>3.;
+    bool mapped=exterior ? hasExt : hasWall;
+    vec3 N=normalize(wallN);
+    if(!gl_FrontFacing) N=-N;
+    vec3 toCam=cameraPosition-world;
+    float camDist=length(toCam);
+    vec3 V=toCam/max(.001,camDist);
+    float detailFade=exterior ? smoothstep(52.,14.,camDist) : 1.;
+    vec3 n=N;
+    vec3 colour=vec3(0.);
+    if(mapped){
+      vec2 st=p/max(.001,exterior ? extRepeat : wallRepeat)+offset;
+      colour=exterior ? texture2D(extMap,st).rgb : texture2D(wallMap,st).rgb;
+      vec3 bump=(exterior ? texture2D(extNormal,st).rgb : texture2D(wallNormal,st).rgb)*2.-1.;
+      bump.xy*=(exterior ? extStrength : wallStrength) * 1.45 * detailFade;
+      n=normalize(wallT*bump.x+vec3(0.,bump.y,0.)+N*max(.001,bump.z));
+      albedo=1.;
+    }
     // Corners absorb light. A concealed strip washes the upper wall.
     float ao=(.6+.4*smoothstep(0.,1.25,side)) * (.65+.35*smoothstep(.0,.72,y));
     float rim=exp(-max(0.,h-y)*3.1);
     float wash=gaussian((p-vec2(0.,2.55))/vec2(3.8,3.2));
     vec3 cool = mix(tint,vec3(.635,.608,.566),day);
+    float diffuse=1.;
+    float grazing=1.;
+    float spec=0.;
+    if(mapped && !exterior){
+      cool=colour;
+      vec3 trackL=normalize(N*1.15-wallT*x*0.7+vec3(0.,max(0.6,h-y),0.));
+      vec3 rakeL=normalize(N*0.26+vec3(0.,1.,0.));
+      diffuse=relief(n,N,trackL);
+      grazing=relief(n,N,rakeL);
+      wash*=diffuse;
+      rim*=grazing;
+      spec=sheen(n,V,trackL,22.)*(.045+.085*wash)+sheen(n,V,rakeL,14.)*(.055*rim);
+    }
     vec3 gold = vec3(1.,.85,.67);
-    vec3 result=cool*(.84+.22*wash);
-    result+=mix(vec3(.05,.045,.035),vec3(.14,.131,.121),day)*pow(y/h,1.9);
+    vec3 result=cool*(.84*mix(1.,diffuse,.72)+.22*wash);
+    result+=mix(vec3(.05,.045,.035),vec3(.14,.131,.121),day)*pow(y/h,1.9)*grazing;
     result+=gold*rim*mix(.31,.165,day);
-    bool exterior=(!gl_FrontFacing && gate<.5) || depth>3.;
+    if(mapped && !exterior) result+=gold*spec;
     if(exterior) {
-      vec3 facade=mix(vec3(.203,.19,.174),vec3(.692,.663,.614),day);
+      vec3 facade=hasExtTint ? extTint : mix(vec3(.203,.19,.174),vec3(.692,.663,.614),day);
       vec2 facadeUV=vec2(x/w,y/h);
       // A pale, weathered concrete casing. The fluted wings stand behind the gate.
       float salt=texture2D(stone,facadeUV*vec2(1.25,.53)+offset+vec2(.3,.73)).r;
@@ -85,7 +143,14 @@ export const wallFragment = /* glsl */ `
       float fins=smoothstep(-.94,.92,stripe)*.14;
       float openSky=.72+.29*smoothstep(0.,h,y);
       float wet=1.-.51*exp(-y*3.4);
-      result=facade*(openSky+(salt-.56)*.6);
+      if(hasExt){
+        vec3 sunL=normalize(vec3(.94,.52,.31));
+        vec3 skyL=normalize(N*.35+vec3(0.,1.,0.));
+        openSky*=relief(n,N,sunL)*mix(1.,relief(n,N,skyL),.45);
+        result=colour*openSky;
+        result+=gold*sheen(n,V,sunL,26.)*.09*detailFade;
+        fins=.07;
+      }else result=facade*(openSky+(salt-.56)*(hasExtTint ? .25 : .6));
       if(gate<.5){
         result*=.69+fins+.18*smoothstep(-2.7,1.33,x);
         result*=.77+.23*smoothstep(-.5,1.4,side);
@@ -105,10 +170,13 @@ export const wallFragment = /* glsl */ `
       float focus=gaussian(l);
       float lobe=gaussian(vec2((abs(x)-1.06)/1.14,(y-3.32)/1.98));
       float pool = (.62*focus+.17*lobe+.21*cone*smoothstep(0.,1.6,y)) * (1.-smoothstep(4.15,5.65,y));
+      pool*=diffuse;
       result+=mix(vec3(.42,.33,.22),vec3(.22,.208,.185),day)*pool;
       // Pigment, grain and light belong to the room. Keep the canvases
       // independently lit so their colours hold from one gallery to another.
-      if(finish>.5 && finish<1.5){
+      if(hasWall){
+        result*=.73+.27*smoothstep(0.,1.,side);
+      } else if(finish>.5 && finish<1.5){
         result=mix(result,tint+vec3(.29,.36,.46)*pool,.71);
         result*=.73+.27*smoothstep(0.,1.,side);
         result+=vec3(.13,.17,.25)*exp(-abs(h-y-.6)*1.85);
@@ -158,12 +226,13 @@ export const wallFragment = /* glsl */ `
     float seam=1.-smoothstep(.0002,.004+aa,min(joint.x,joint.y));
     vec2 ties=abs(fract(p/vec2(w/3.,h*.5)+.5)-.5)*vec2(w/3.,h*.5);
     float hole=length(ties-vec2(w/6.-.20,h*.25-.24));
-    if(exterior||finish<.5) result *= 1.-.085*seam-.32*(1.-smoothstep(.012,.017+aa,hole));
+    if(!mapped && (exterior||finish<.5)) result *= 1.-.085*seam-.32*(1.-smoothstep(.012,.017+aa,hole));
     // Raking light from the portal. It falls on one edge of each neighbouring wall.
     vec2 sun=vec2(world.x-world.z,world.x+world.z)*.7071;
     sun=mod(sun+16.,32.)-16.;
     float beam = abs(sun.y+.39*sun.x-1.04)-(.5+max(.0,sun.x)*.05);
     float strength = (.11+.15*day)*smoothstep(1.,5.75,sun.x);
+    if(!exterior && hasWall) strength*=relief(n,N,normalize(vec3(.43,.38,-.92)));
     if(!exterior)result+=vec3(1.,.89,.68)*strength*(1.-smoothstep(-.04,.12,beam-.44*y))*(1.-smoothstep(2.8,5.5,y));
     result *= ao*albedo;
     result+=fleck(gl_FragCoord.xy)*.021;
@@ -202,7 +271,13 @@ export const floorShader = {
     day: { value: 0 },
     radius: { value: 0 },
     interval: { value: 0 },
-    passages: { value: new Float32Array(100) },
+    passages: { value: null },
+    floorMaps: { value: null },
+    floorNormals: { value: null },
+    floorLayers: { value: null },
+    floorRepeats: { value: null },
+    floorStrengths: { value: null },
+    floorInlays: { value: null },
     time: { value: 0 },
   },
   vertexShader: /* glsl */ `
@@ -224,13 +299,48 @@ export const floorShader = {
     uniform float radius;
     uniform float interval;
     uniform vec4 passages[25];
+    #ifdef CUSTOM_FLOORS
+    uniform highp sampler2DArray floorMaps;
+    uniform highp sampler2DArray floorNormals;
+    uniform float floorLayers[25];
+    uniform float floorRepeats[6];
+    uniform float floorStrengths[6];
+    uniform vec3 floorInlays[6];
+    #endif
     uniform float time;
     ${noise}
     ${landscape}
+    // The Reflector camera is below the plane, with its horizontal axis reversed.
+    vec2 reflectionOffset(vec3 ray,vec3 V){
+      ray.y=-ray.y;
+      return (mat3(viewMatrix)*(ray+V)).xy*vec2(-1.,1.);
+    }
+
+    vec3 waterNormal(vec2 wave,float d,vec2 lap){
+      // Whole cycles per room keep the phase continuous when the world rebases.
+      vec2 phase=wave*6.2831853;
+      float swell=dot(phase,vec2(3.,2.))-.49*time;
+      float crossWave=dot(phase,vec2(-5.,11.))+.86*time+.5*sin(swell);
+      float chop=dot(phase,vec2(23.,7.))-1.23*time+.7*sin(crossWave);
+      vec2 slope=.043*normalize(vec2(3.,2.))*cos(swell);
+      slope+=.036*normalize(vec2(-5.,11.))*cos(crossWave)*(1.-smoothstep(16.,39.,d));
+      slope+=.022*normalize(vec2(23.,7.))*cos(chop)*(1.-smoothstep(8.,24.,d));
+      // Bias the mip level slightly coarser to keep bright reflection edges stable.
+      vec2 fine=vec2(
+        texture2D(slate,wave*vec2(3.,8.)+vec2(.011,-.017)*time,.85).r-.29,
+        texture2D(stone,wave*vec2(9.,4.)+vec2(-.021,.008)*time,.85).r-.72);
+      slope+=fine*.63*(1.-smoothstep(4.,18.,d));
+      slope*=1.-smoothstep(23.,53.,d);
+      vec2 tilt=vec2(slope.x+slope.y,slope.y-slope.x)*.70710678+lap;
+      return normalize(vec3(tilt.x,1.,tilt.y));
+    }
+
     void main(){
       vec2 diagonal=vec2(world.x-world.z,world.x+world.z)*.70710678;
-      vec2 tile=floor(diagonal/interval+.5);
-      vec4 door=passages[int(clamp(tile.x+2.+5.*(tile.y+2.),0.,24.))];
+      vec2 wave=diagonal/interval;
+      vec2 tile=floor(wave+.5);
+      int site=int(clamp(tile.x+2.+5.*(tile.y+2.),0.,24.));
+      vec4 door=passages[site];
       bool building=max(abs(tile.x),abs(tile.y))<2.5 && dot(door,vec4(1.))>.5;
       vec2 cell=diagonal-tile*interval;
       vec2 p=vec2(cell.x+cell.y,cell.y-cell.x)*.70710678;
@@ -238,6 +348,45 @@ export const floorShader = {
       bool across=abs(cell.x)>=abs(cell.y);
       float arm=across ? (cell.x>0.?door.x:door.y) : (cell.y>0.?door.z:door.w);
       diagonal=across?cell:cell.yx;
+      vec3 V=normalize(cameraPosition-world);
+      float view=abs(V.y);
+      vec2 uv=reflection.xy/reflection.w;
+      bool sea=!building || (edge<0. && (arm<.5 || abs(diagonal.y)>1.305 || abs(diagonal.x)<radius-.001));
+      if(sea){
+        float d=length(cameraPosition.xz-world.xz);
+        float bridge=arm<.5?3.:max(0.,abs(diagonal.y)-1.305);
+        float shade=building?min(bridge,abs(edge)):3.;
+        vec2 outward=bridge<abs(edge) ? vec2(1.,across?1.:-1.)*.70710678*sign(diagonal.y)
+                                      : p/max(radius,length(p));
+        float contact=exp(-shade*3.)*(1.-smoothstep(6.,19.,d));
+        float wash=sin(6.2831853*dot(wave,vec2(7.,11.))-.83*time);
+        float lap=sin(22.*shade+1.4*wash-1.6*time)*contact;
+        vec3 wN=waterNormal(wave,d,.038*lap*outward);
+        float incidence=clamp(dot(wN,V),0.,1.);
+        float fresnel=.02+.98*pow(1.-incidence,5.);
+        vec3 ray=reflect(-V,wN);
+        vec2 distorted=uv+reflectionOffset(ray,V)*vec2(.16,.22);
+        vec3 image=texture2D(tDiffuse,distorted).rgb;
+        // Absorption along the submerged view path leaves a muted teal scattering colour.
+        vec3 deep=mix(vec3(.038,.082,.094),vec3(.105,.225,.245),day);
+        vec3 body=deep+vec3(.061,.087,.083)*exp(-.38/max(.01,incidence));
+        vec3 reflected=mix(sRGBTransferEOTF(vec4(body,1.)).rgb,image,fresnel);
+        vec3 water=sRGBTransferOETF(vec4(reflected,1.)).rgb;
+        vec3 H=normalize(V+normalize(vec3(-.89,.15,.43)));
+        float glint=pow(max(dot(wN,H),0.),320.)*(1.-smoothstep(10.,32.,d));
+        water+=vec3(1.,.77,.51)*.29*glint;
+        water*=.65+.35*smoothstep(0.,1.2,shade);
+        float foam=1.-smoothstep(.015,.065,abs(shade-.078-.035*wash));
+        water+=vec3(.68,.82,.8)*(.055*lap+.12*foam*contact*(.65+.35*wash));
+        if(d>31.){
+          vec3 shore=mountain(vec3(ray.x,abs(ray.y),ray.z));
+          water=mix(water,shore,smoothstep(31.,63.,d));
+          water=mix(water,mountain(-V),smoothstep(51.,68.,d));
+        }
+        gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
+        #include <colorspace_fragment>
+        return;
+      }
       vec2 grain=texture2D(slate,p*.29).rg;
       float marks=texture2D(stone,p*.33).r;
       float n=texture2D(slate,p*.027).g;
@@ -250,35 +399,27 @@ export const floorShader = {
         joint=1.-smoothstep(.001,.008+fwidth(t),t);
       }
       float variation=fleck(floor(tiles+.5));
-      float view=abs(normalize(cameraPosition-world).y);
-      vec2 uv=reflection.xy/reflection.w;
       float grit=fleck(gl_FragCoord.xy);
-      bool sea=!building || (edge<0. && (arm<.5 || abs(diagonal.y)>1.305 || abs(diagonal.x)<radius-.001));
-      if(sea){
-        float d=length(cameraPosition.xz-world.xz);
-        vec2 wave=vec2(cell.y,cell.x);
-        float ripple=texture2D(slate,wave*vec2(.0625,.125)+vec2(.02,time*.017)).r;
-        ripple+=texture2D(slate,wave*vec2(.085,.03125)+vec2(time*.009,.01)).r;
-        ripple+=texture2D(stone,wave*vec2(.12,.5)-vec2(.012,.023)*time).r;
-        ripple=(ripple-1.19)+.021*sin(wave.y*6.28+wave.x*.47+time*.65);
-        vec2 distorted=uv+vec2(ripple*.017,(ripple+.12*grit)*(.041+.1*view));
-        vec3 image=sRGBTransferOETF(texture2D(tDiffuse,distorted)).rgb;
-        vec3 water=mix(vec3(.06,.081,.096),vec3(.37,.41,.41),day);
-        water=mix(water,image,.68-.44*view);
-        water+=vec3(.86,.79,.65)*ripple*.24;
-        float shade=building?min(arm<.5?3.:max(0.,abs(diagonal.y)-1.33),abs(edge)):3.;
-        water*=.65+.35*smoothstep(0.,1.2,shade);
-        if(d>31.){
-          vec3 side=normalize(world-cameraPosition);
-          vec3 shore=mountain(vec3(side.x,abs(side.y),side.z));
-          water=mix(water,shore,smoothstep(31.,63.,d));
-          water=mix(water,mountain(side),smoothstep(51.,68.,d));
-        }
-        gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
-        #include <colorspace_fragment>
-        return;
-      }
       vec2 spread=vec2(.0024,.014)*(.8+view*1.35);
+      #ifdef CUSTOM_FLOORS
+      float layer=floorLayers[site];
+      int slot=int(layer);
+      float blend=step(.5, layer) * smoothstep(0., .24, edge);
+      vec3 paving=vec3(0.);
+      vec3 floorN=vec3(0.,1.,0.);
+      if(blend>0.){
+        vec3 st=vec3(p/max(.001,floorRepeats[slot]),layer);
+        paving=texture(floorMaps,st).rgb;
+        vec3 N=texture(floorNormals,st).rgb*2.-1.;
+        // The upload already flips image rows. Increasing texture v follows world +Z.
+        N.xy*=floorStrengths[slot]*1.65;
+        floorN=normalize(vec3(N.x,max(.001,N.z),N.y));
+        uv+=blend*reflectionOffset(reflect(-V,floorN),V)*vec2(.035,.056);
+        spread*=1.-.48*blend;
+        joint*=1.-blend;
+        variation*=1.-blend;
+      }
+      #endif
       uv+=spread*((grain-.23)*3.+grit*.8);
       vec3 mirror=texture2D(tDiffuse,uv).rgb*2.;
       mirror+=texture2D(tDiffuse,uv+spread).rgb;
@@ -289,14 +430,38 @@ export const floorShader = {
       mirror+=texture2D(tDiffuse,uv-spread*vec2(.2,2.)).rgb;
       mirror=sRGBTransferOETF(vec4(mirror*.125,1.)).rgb;
       vec3 base=mix(vec3(.155,.148,.143),vec3(.685,.632,.55),day);
+      #ifdef CUSTOM_FLOORS
+      base=mix(base,paving,blend);
+      #endif
       float pool=gaussian((p-vec2(.31,1.6))/vec2(5.,5.));
       float strip=arm*(1.-smoothstep(.37,2.85,abs(diagonal.y)))*min(1.,abs(diagonal.x)/radius);
       vec3 result=base*(.72+.23*pool+.12*strip);
+      #ifdef CUSTOM_FLOORS
+      if(blend>0.){
+        // Rake across the slabs from the front picture wall, lit rim and nearest open arch.
+        vec3 wallL=normalize(vec3(-1.13-p.x,2.7,-radius-p.y));
+        vec3 rimL=normalize(vec3(3.2-p.x*.45,1.9,-1.4-p.y*.45));
+        float side=sign(diagonal.x);
+        vec3 portalL=normalize(vec3(side,.49,across?-side:side));
+        vec3 rake=wallL+.68*rimL+.8*strip*portalL;
+        float relief=clamp(dot(floorN,rake)-rake.y,-.38,.38);
+        result*=1.+blend*relief;
+        float grazing=1.-view;
+        float sheen=.09*pow(max(dot(floorN,normalize(wallL+V)),0.),42.)
+          +.065*pool*pow(max(dot(floorN,normalize(rimL+V)),0.),34.)
+          +.11*strip*pow(max(dot(floorN,normalize(portalL+V)),0.),52.);
+        result+=vec3(1.,.9,.74)*sheen*blend*grazing;
+      }
+      #endif
       float fresnel=pow(1.-view,3.);
       result=mix(result,mirror,mix(.26,.115,day)+fresnel*.22+variation*.04);
       result+=mix(vec3(.046,.041,.035),vec3(.21,.19,.16),day)*pool;
       result+=vec3(1.,.82,.61)*strip*(.14+.12*day);
-      result+=(grain.x-.26)*.21+(marks-.68)*.135+(n-.26)*.13+grit*.016+variation*.027;
+      float patina=(grain.x-.26)*.21+(marks-.68)*.135+(n-.26)*.13;
+      #ifdef CUSTOM_FLOORS
+      patina*=1.-blend;
+      #endif
+      result+=patina+grit*.016+variation*.027;
       // The inner ring interrupts the low sun, casting its arc over the floor.
       float u=cell.x;
       float v=cell.y;
@@ -313,7 +478,11 @@ export const floorShader = {
       result*=.76+.24*max(1.-smoothstep(1.19,1.37,abs(diagonal.y)),smoothstep(0.,.55,abs(edge)));
       // Flush concentric brass inlay under the skylight.
       float line=abs(abs(length(p)-2.35)-.024);
-      result=mix(result,vec3(.81,.66,.42),.55*(1.-smoothstep(.001,.006+fwidth(line),line)));
+      vec3 brass=vec3(.81,.66,.42);
+      #ifdef CUSTOM_FLOORS
+      brass=floorInlays[slot];
+      #endif
+      result=mix(result,brass,.55*(1.-smoothstep(.001,.006+fwidth(line),line)));
       ${output}
     }`,
 }

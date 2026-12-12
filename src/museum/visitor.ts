@@ -75,6 +75,9 @@ export class Visitor {
   private flight?: Flight
   private pose: Pose = origin(false)
   private keys = new Set<string>()
+  private sprinting = false
+  private jumpY = 0
+  private jumpVy = 0
   private clock = 0
   private frame = 0
   private timer = 0
@@ -200,7 +203,7 @@ export class Visitor {
       76,
     )
     this.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(2_300_000 / (w * h))))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(5_500_000 / (w * h))))
     this.renderer.setSize(w, h, false)
     if (this.current !== null) {
       this.flight = undefined
@@ -234,6 +237,11 @@ export class Visitor {
 
   private request = () => {
     if (this.active && !this.frame && !this.paused) this.frame = requestAnimationFrame(this.draw)
+  }
+
+  private syncCamera() {
+    this.camera.position.set(this.pose.x, EYE + this.jumpY, this.pose.z)
+    this.camera.rotation.set(this.pose.pitch, -this.pose.yaw, 0, 'YXZ')
   }
 
   private draw = (now: number) => {
@@ -272,12 +280,22 @@ export class Visitor {
           this.locked ? 1.22 : 1,
         )
       }
-      const step = (dt * 3.52) / Math.max(1, Math.hypot(dx, dy))
+      const speed = this.sprinting ? 6.0 : 3.52
+      const step = (dt * speed) / Math.max(1, Math.hypot(dx, dy))
       this.walk(dx * step, dy * step)
       this.request()
     }
-    this.camera.position.set(this.pose.x, EYE, this.pose.z)
-    this.camera.rotation.set(this.pose.pitch, -this.pose.yaw, 0, 'YXZ')
+    if (this.jumpY > 0 || this.jumpVy !== 0) {
+      this.jumpY += this.jumpVy * dt
+      this.jumpVy -= 13.5 * dt
+      if (this.jumpY <= 0) {
+        this.jumpY = 0
+        this.jumpVy = 0
+      } else {
+        this.request()
+      }
+    }
+    this.syncCamera()
     if (this.ready) {
       const facing =
         !this.flight && !this.crossing && !this.exiting && this.current === null
@@ -299,15 +317,18 @@ export class Visitor {
           this.clearHover()
         }
       }
-      // Stop rendering entirely indoors. The moving silk needs more frames
-      // than the slow ripples of the water.
-      if (!this.frame && !this.reduced.matches && depth(this.pose) > APOTHEM && !document.hidden) {
+      // Keep animating water and outdoor installations whenever the tab is
+      // visible (including when looking through doorways from indoors).
+      if (!this.frame && !this.reduced.matches && !document.hidden) {
         const outlook = this.tour.outlook
         const viewing =
+          depth(this.pose) > APOTHEM &&
           outlook &&
           along(outlook.side, this.pose) > 10 &&
-          Math.abs(wrap(this.pose.yaw - bridgeView(outlook.side, 1, outlook.piece).yaw)) < 1.32
-        this.timer = window.setTimeout(this.request, viewing ? 22 : 62)
+          Math.abs(
+            wrap(this.pose.yaw - bridgeView(outlook.side, 1, outlook.view, this.camera.aspect).yaw),
+          ) < 1.32
+        this.timer = window.setTimeout(this.request, viewing ? 22 : 33)
       }
     }
   }
@@ -400,14 +421,14 @@ export class Visitor {
       after,
     )
   }
-  overlook(immediate = false) {
+  async overlook(immediate = false) {
     if (this.crossing || !this.tour.outlook) return
     this.interrupt()
     this.stop()
     this.select(null)
     this.clearHover()
-    const { side, piece } = this.tour.outlook
-    const view = (t: number) => bridgeView(side, t, piece, this.camera.aspect)
+    const { side, view: viewpoint } = this.tour.outlook
+    const view = (t: number) => bridgeView(side, t, viewpoint, this.camera.aspect)
     const to = view(1)
     if (immediate || this.reduced.matches) {
       this.pose = to
@@ -422,6 +443,9 @@ export class Visitor {
           this.request()
         })
       })
+    // Keep the approach responsive while the sculpture finishes loading.
+    await this.room.outlookReady
+    this.request()
   }
   exit(side: Gate) {
     if (this.exiting || this.crossing || !this.tour.center.gates.includes(side)) return
@@ -648,8 +672,13 @@ export class Visitor {
     // Expose a fresh frame synchronously, without asking the renderer to
     // preserve every drawing buffer during a normal visit.
     const room = this.room
-    await Promise.all([room.ready, document.fonts.ready])
-    if (!this.active || room !== this.room || !this.ready) throw new Error('Room changed')
+    const tour = this.tour
+    await Promise.all([room.ready, room.outlookReady, document.fonts.ready])
+    if (!this.active || room !== this.room || tour !== this.tour || !this.ready)
+      throw new Error('Room changed')
+    // An immediate overlook can finish between two animation frames.
+    this.syncCamera()
+    room.setTime(this.reduced.matches ? 0 : this.clock * 0.001)
     const { id, title } = this.tour.exhibit
     const old = this.renderer.getSize(new T.Vector2())
     const ratio = this.renderer.getPixelRatio()
@@ -834,6 +863,25 @@ export class Visitor {
       this.escapeHeld = false
     }
     if (this.paused || this.crossing || e.altKey || e.ctrlKey || e.metaKey) return
+    this.sprinting = e.shiftKey
+    if (e.key === 'Shift') return
+    if (
+      (e.code === 'Space' || e.key === ' ') &&
+      !e.repeat &&
+      this.jumpY === 0 &&
+      this.jumpVy === 0 &&
+      !this.guide.composing() &&
+      (this.locked ||
+        document.activeElement === this.canvas ||
+        document.activeElement === document.body)
+    ) {
+      e.preventDefault()
+      this.interrupt()
+      this.select(null)
+      this.jumpVy = 4.3
+      this.request()
+      return
+    }
     const key = e.key.toLowerCase()
     if (!['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) return
     e.preventDefault()
@@ -847,6 +895,8 @@ export class Visitor {
       this.escapeGuard = false
       this.escapeHeld = false
     }
+    this.sprinting = e.shiftKey
+    if (e.key === 'Shift') return
     this.keys.delete(e.key.toLowerCase())
   }
   private onWheel = (e: WheelEvent) => {
@@ -866,6 +916,9 @@ export class Visitor {
   }
   private stop = () => {
     this.keys.clear()
+    this.sprinting = false
+    this.jumpY = 0
+    this.jumpVy = 0
     this.stick = { x: 0, y: 0 }
     this.pointer = undefined
   }

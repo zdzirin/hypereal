@@ -1,10 +1,11 @@
-import type { Exhibition } from '../../shared/museum'
-import { PROCESSION, TENANT, studiesFor } from '../../shared/rooms'
+import type { Artifact, Exhibition, Gate, Viewpoint } from '../../shared/museum'
+import { studiesFor } from '../../shared/rooms'
 
 /** East, west, south, north in the unfolded plan. North is over the water. */
 export const GATES = [1, -1, 2, -2] as const
-export type Gate = (typeof GATES)[number]
-export type Outlook = { side: Gate; piece: 'silk' | 'chair' | 'procession' }
+export type { Gate } from '../../shared/museum'
+export type Outlook = { owner: string; side: Gate; view: Viewpoint }
+export type Placement = { id: string; tile: Tile; artifact: Artifact }
 export const OPPOSITE: Record<Gate, Gate> = { 1: -1, [-1]: 1, 2: -2, [-2]: 2 }
 export const DELTA: Record<Gate, [number, number]> = {
   1: [1, 0],
@@ -15,10 +16,11 @@ export const DELTA: Record<Gate, [number, number]> = {
 export const doorWall: Record<Gate, number> = { 1: 1, [-1]: 5, 2: 3, [-2]: 7 }
 
 type Point = { u: bigint; v: bigint }
-export type Tile = { u: number; v: number; rank: bigint; gates: Gate[] }
+export type Tile = { u: number; v: number; rank: bigint; gates: Gate[]; exteriorTint?: string }
 export type Tour = {
   exhibit: Exhibition
   outlook?: Outlook
+  installations: Placement[]
   tiles: Tile[]
   center: Tile
   onward: Gate
@@ -84,11 +86,13 @@ export function atGate(tour: Tour, gate: Gate) {
 }
 
 export function explore(exhibit: Exhibition, catalog: Exhibition[]): Tour {
+  const count = BigInt(catalog.length)
   const rank = exhibit.id.startsWith('r')
-    ? BigInt(catalog.length) + BigInt(exhibit.id.slice(1))
+    ? count + BigInt(exhibit.id.slice(1))
     : BigInt(catalog.findIndex((entry) => entry.id === exhibit.id))
   const position = locate(rank)
   const tiles: Tile[] = []
+  const installations: Placement[] = []
   // Only local offsets reach the renderer. Even a room with a 78 digit
   // address can have millimetre-accurate joints between bridges.
   for (let u = -2; u <= 2; u++)
@@ -96,18 +100,21 @@ export function explore(exhibit: Exhibition, catalog: Exhibition[]): Tour {
       const point = { u: position.u + BigInt(u), v: position.v + BigInt(v) }
       const index = rankAt(point)
       if (index < 0n) continue
-      tiles.push({ u, v, rank: index, gates: paths(point) })
+      const tile: Tile = { u, v, rank: index, gates: paths(point) }
+      const room = index === rank ? exhibit : index < count ? catalog[Number(index)] : undefined
+      if (room?.materials?.exteriorTint) tile.exteriorTint = room.materials.exteriorTint
+      if (room?.artifact) installations.push({ id: room.id, tile, artifact: room.artifact })
+      tiles.push(tile)
     }
   const center = tiles.find((tile) => tile.rank === rank)!
-  let outlook: Outlook | undefined
-  if (rank === 0n || rank === 1n) outlook = { side: rank === 0n ? 1 : -1, piece: 'silk' }
-  if (rank === 2n && exhibit.id === PROCESSION) outlook = { side: -2, piece: 'procession' }
-  if (rank === 3n && exhibit.id === TENANT) outlook = { side: -2, piece: 'chair' }
   const tour: Tour = {
     exhibit,
     tiles,
     center,
-    outlook,
+    installations,
+    outlook: exhibit.artifact
+      ? { owner: exhibit.id, side: exhibit.artifact.gate, view: exhibit.artifact.view }
+      : undefined,
     onward: 1,
     back: -1,
     neighbours: {},
@@ -117,10 +124,12 @@ export function explore(exhibit: Exhibition, catalog: Exhibition[]): Tour {
     if (!tile) continue
     if (tile.rank === rank + 1n) tour.onward = gate
     if (tile.rank === rank - 1n) tour.back = gate
-    tour.neighbours[gate] =
-      tile.rank < BigInt(catalog.length)
-        ? catalog[Number(tile.rank)]
-        : studiesFor('r' + (tile.rank - BigInt(catalog.length)))
+    const room = tile.rank < count ? catalog[Number(tile.rank)] : studiesFor('r' + (tile.rank - count))
+    tour.neighbours[gate] = room
+    const { artifact } = room
+    if (!tour.outlook && artifact?.gate === OPPOSITE[gate] && artifact.reverseView) {
+      tour.outlook = { owner: room.id, side: gate, view: artifact.reverseView }
+    }
   }
   return tour
 }

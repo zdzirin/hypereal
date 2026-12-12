@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ArrowRight, Check, Link2, Map as MapIcon, Scan } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { prettyDate } from '../../shared/museum'
-import { ENTRANCE } from '../../shared/rooms'
 import { DELTA, type Gate, type Tour } from '../museum/labyrinth'
 import {
   APOTHEM,
@@ -102,8 +101,8 @@ export function FloorPlan({ tour, viewpoint, focused, face, cross }: Props) {
     const onBridge =
       site &&
       along(site.side, visitor) > 10.5 &&
-      Math.abs(wrap(visitor.yaw - bridgeView(site.side, 1, site.piece).yaw)) < 0.66
-    const room = onBridge && site?.piece === 'silk' ? ENTRANCE : exhibit.id
+      Math.abs(wrap(visitor.yaw - bridgeView(site.side, 1, site.view).yaw)) < 0.66
+    const room = onBridge ? site.owner : exhibit.id
     const url = new URL('/museum/' + room + (onBridge ? '?view=bridge' : ''), location.origin).href
     if (!(await copyLink(url, event.currentTarget))) {
       setManual(url)

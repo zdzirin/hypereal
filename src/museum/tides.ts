@@ -1,33 +1,4 @@
 import * as T from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { randomSource } from '../../shared/rooms'
-
-// One draw per sculpture. Each section carries a material index, so the
-// painted timber, earthenware and glaze remain distinct after batching.
-function assemble() {
-  const parts: T.BufferGeometry[] = []
-  function add(form: T.BufferGeometry, kind: number, x: number, y: number, z: number) {
-    const g = form.index ? form.toNonIndexed() : form
-    if (g !== form) form.dispose()
-    g.translate(x, y, z)
-    g.setAttribute(
-      'kind',
-      new T.BufferAttribute(new Float32Array(g.attributes.position.count).fill(kind), 1),
-    )
-    parts.push(g)
-  }
-  function finish() {
-    const geometry = mergeGeometries(parts)
-    parts.forEach((p) => p.dispose())
-    const m = new T.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: fragment,
-    })
-    return new T.Mesh(geometry, m)
-  }
-  return { add, finish }
-}
 
 const vertex = /* glsl */ `
   attribute float kind;
@@ -143,77 +114,6 @@ const fragment = /* glsl */ `
     #include <colorspace_fragment>
   }`
 
-/** The surviving square of floor from 14 Rua da Dobra. The back legs of
- * the chair continue upward to form the two stiles of its sloping back. */
-export function tenant() {
-  const { add, finish } = assemble()
-  const rng = randomSource('14 Rua da Dobra')
-  const rail = (w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0) =>
-    add(new RoundedBoxGeometry(w, h, d, 1, 0.0065).rotateX(tilt), 0, x, y, z)
-  const foot = 0.168
-  for (const side of [-1, 1]) {
-    const x = side * 0.241
-    for (const z of [-0.23, 0.23]) rail(0.049, 0.533, 0.049, x, foot + 0.26, z)
-    rail(0.04, 0.065, 0.467, x, 0.652, 0)
-    rail(0.04, 0.029, 0.445, x, 0.385, 0)
-    rail(0.052, 0.651, 0.049, x, 0.984, 0.258, 0.095)
-    rail(0.061, 0.04, 0.057, x, 1.311, 0.289, 0.095)
-    rail(0.486, 0.067, 0.046, 0, 0.648, 0.23 * side)
-    rail(0.481, 0.038, 0.035, 0, 0.352, 0.23 * side)
-  }
-  for (let i = -2; i <= 2; i++) rail(0.566, 0.061, 0.109, 0, 0.708, i * 0.111)
-  for (let i = -1; i <= 1; i++) rail(0.048, 0.442, 0.027, i * 0.108, 0.996, 0.263, 0.095)
-  rail(0.442, 0.05, 0.044, 0, 0.784, 0.244, 0.095)
-  rail(0.46, 0.105, 0.043, 0, 1.233, 0.282, 0.095)
-  rail(0.368, 0.03, 0.042, 0, 1.285, 0.287)
-  for (let i = -2; i <= 2; i++)
-    for (let j = -2; j <= 2; j++) {
-      const broken = (i === 2 && j === 2) || (i === -2 && j === -1)
-      const motif = (i + j) % 2 === 0 ? 1 : rng() > 0.6 ? 2 : 3
-      const tile = new T.BoxGeometry(0.352, 0.196, 0.352)
-      const pitch = broken ? 0.74 : (rng() - 0.5) * 0.014
-      const yaw = broken ? -0.15 : (rng() - 0.5) * 0.029
-      add(tile.rotateX(pitch).rotateY(yaw), motif, 0.359 * i, broken ? -0.012 : 0.07, 0.359 * j)
-    }
-  for (const [x, z, angle] of [
-    [-1.13, 0.53, 0.31],
-    [0.204, 1.075, -0.43],
-    [1.18, -0.6, 0.52],
-  ]) {
-    add(new T.BoxGeometry(0.353, 0.12, 0.353).rotateX(0.075).rotateY(angle), 1, x, -0.044, z)
-  }
-  const seat = finish()
-  seat.rotation.y = 0.57
-  return seat
-}
-
-/** Depth makes the procession. At one point on the bridge a smaller
- * black disc near the visitor eclipses the last of the three suns. */
-export function procession() {
-  const { add, finish } = assemble()
-  const disc = (x: number, y: number, d: number, r: number, face: number, tilt = 0) => {
-    const drum = new T.CylinderGeometry(r, r, 0.055, 96).rotateX(Math.PI / 2).rotateY(tilt)
-    add(drum, face, x, y, -d)
-  }
-  const suns = [
-    [-1.08, 3.56, 8.2, 1.142, 0.091],
-    [0.83, 3.086, 12.63, 1.12, -0.04],
-    [4.46, 2.88, 18.8, 1.172, 0.074],
-  ]
-  for (const [x, y, d, r, angle] of suns) {
-    disc(x, y, d, r, 5, angle)
-    const h = y + 0.16
-    add(
-      new T.CylinderGeometry(0.035, 0.054, h, 12).rotateZ(-angle),
-      4,
-      x - h * 0.5 * Math.sin(angle),
-      h * 0.5 - 0.12,
-      -d + 0.112,
-    )
-  }
-  // Camera is 44 cm short of the centre of the span.
-  const [x, y, d, r] = suns[2]
-  const fraction = 0.58
-  disc(0.44 + (x - 0.44) * fraction, 1.69 + (y - 1.69) * fraction, d * fraction, r * fraction * 0.925, 6)
-  return finish()
+export function paintedMaterial() {
+  return new T.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment })
 }

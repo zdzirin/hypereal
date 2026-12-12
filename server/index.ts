@@ -31,7 +31,7 @@ app.get('/api/museum', (req, res) => {
 app.use('/api', (_req, res) => {
   res.sendStatus(404)
 })
-app.use(['/art', '/editions'], serveArt(archive, museumDate, bucket))
+app.use(['/art', '/editions'], serveArt(archive, museumDate, bucket, dev))
 
 if (dev) {
   const { createServer: createVite } = await import('vite')

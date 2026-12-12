@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { exhibitionPlan, TEXT_MODEL } from './curator'
+import { exhibitionPlan, strictExhibitionPlan, TEXT_MODEL } from './curator'
 
 export const IMAGE_MODEL = 'google/gemini-nano-banana-3'
 
@@ -41,7 +41,7 @@ export class OpenRouter {
   }
 
   async plan(prompt: string) {
-    const schema = z.toJSONSchema(exhibitionPlan, { target: 'draft-7' })
+    const schema = z.toJSONSchema(strictExhibitionPlan, { target: 'draft-7' })
     delete schema.$schema
     const data = await this.call('/chat/completions', {
       model: TEXT_MODEL,

@@ -75,6 +75,8 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
   const [visibleRooms, setVisibleRooms] = useState(12)
   const [camera, setCamera] = useState(false)
   const [mouseMode, setMouseMode] = useState(false)
+  const mouseModeRef = useRef(mouseMode)
+  mouseModeRef.current = mouseMode
   const supportsMouseMode =
     typeof HTMLCanvasElement !== 'undefined' &&
     typeof HTMLCanvasElement.prototype.requestPointerLock === 'function' &&
@@ -207,6 +209,15 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (paused || !ready || failed || camera || e.altKey || e.metaKey || e.ctrlKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      )
+        return
       if (e.key === 'Escape') {
         if (visitor.current?.consumeMouseEscape() || e.repeat) {
           e.preventDefault()
@@ -216,6 +227,10 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
         else navigate('/')
       }
       if (e.key === '?') setPanel('guide')
+      if (e.key.toLowerCase() === 'f' && supportsMouseMode && !e.repeat) {
+        e.preventDefault()
+        visitor.current?.setMouseMode(!mouseModeRef.current)
+      }
       if (e.key.toLowerCase() === 'c') {
         visitor.current?.setMouseMode(false)
         setCamera(true)
@@ -231,7 +246,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [paused, ready, focused, focus, navigate, camera, failed])
+  }, [paused, ready, focused, focus, navigate, camera, failed, supportsMouseMode])
   const work = focused !== null ? exhibit.works[focused] : undefined
   const passage =
     facing && !work && !teaching ? tour.neighbours[facing]?.title || 'Return to entrance' : undefined
@@ -283,7 +298,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
                 className="icon-button mouse-mode"
                 aria-label="Mouse mode"
                 aria-pressed={mouseMode}
-                title={mouseMode ? 'Exit mouse mode (Esc)' : 'Mouse mode'}
+                title={mouseMode ? 'Exit mouse mode (Esc)' : 'Mouse mode (F)'}
                 onClick={() => visitor.current?.setMouseMode(!mouseMode)}
               >
                 <Mouse />
@@ -472,13 +487,15 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
             </p>
             <p>
               <Move />
-              Use W A S D to walk, the arrow keys to look, M for the map and keys 1–6 to face an artwork.
+              Use W A S D to walk (hold Shift to sprint, Space to jump), the arrow keys to look, M
+              for the map and keys 1–6 to face an artwork.
             </p>
             {supportsMouseMode && (
               <p>
                 <Mouse />
-                Use Mouse mode in the top bar to look around without dragging and walk with W A S D.
-                Aim at a work or doorway and click to select it. Press Esc to release the mouse.
+                Press <kbd>F</kbd> or use Mouse mode in the top bar to look around without dragging
+                and walk with W A S D. Aim at a work or doorway and click to select it. Press Esc to
+                release the mouse.
               </p>
             )}
             {ready && !failed && (
