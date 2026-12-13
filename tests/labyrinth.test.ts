@@ -19,6 +19,13 @@ import {
 } from '../src/museum/labyrinth'
 import {
   CAUSEWAY,
+  APOTHEM,
+  THROAT,
+  architecture,
+  avoidBench,
+  bench,
+  mount,
+  SPAN,
   HUB_RADIUS,
   REVEAL,
   CROSS_HALF,
@@ -39,6 +46,7 @@ import {
 } from '../src/museum/plan'
 import { atriumHit, atriumStep, local, pathTo, walkable } from '../src/museum/atrium'
 import { directory, tree, wellRadius } from '../src/museum/atrium-landmark'
+import { isInsideRoom } from '../src/museum/portal'
 import { vessel } from '../src/museum/vessel'
 import { Shore } from '../src/museum/shore'
 
@@ -333,4 +341,41 @@ test('the extended skyline leaves the rotunda site clear beyond the pavement win
     }
   }
   shore.dispose()
+})
+
+test('all four thresholds keep the active aperture clear of the near plane', () => {
+  for (const side of GATES) {
+    for (const lateral of [-1.08, 0, 1.08]) {
+      for (const offset of [-0.001, 0.001]) {
+        const radius = APOTHEM + THROAT.sleeve / 2 + offset
+        const point = gatePoint(side, radius, lateral)
+        assert.equal(isInsideRoom({ ...point, yaw: heading(side), pitch: 0 }), offset < 0)
+        const mask = offset < 0 ? APOTHEM + THROAT.sleeve : APOTHEM
+        assert.ok(Math.abs(mask - along(side, point)) >= 1.2)
+        assert.deepEqual(avoidBench({ ...point }), point)
+      }
+    }
+  }
+  const seated = avoidBench({ x: bench.x, z: bench.z })
+  assert.ok(Math.abs(seated.x - bench.x) > bench.width / 2)
+})
+
+test('all six works fit their wall and preserve their aspect in each architecture', () => {
+  const unassigned = studiesFor('r623')
+  assert.equal(architecture(unassigned), architecture({ ...unassigned }))
+  for (const style of ['nave', 'rotunda', 'enfilade', 'chamber'] as const) {
+    assert.equal(architecture({ ...unassigned, archetype: style }), style)
+    for (let mask = 1; mask < 16; mask++) {
+      const gates = GATES.filter((_, i) => mask & (1 << i))
+      for (let index = 0; index < 6; index++) {
+        for (const ratio of [0.52, 1, 2.1]) {
+          const frame = mount(index, ratio, gates, style)
+          assert.ok(Math.abs(frame.width / frame.height - ratio) < 1e-6)
+          assert.ok(frame.center - frame.height / 2 > 0.5)
+          assert.ok(Math.abs(frame.offset) + frame.width / 2 + 0.07 < SPAN / 2 - 0.4)
+          assert.ok(!gates.some((gate) => Math.abs(wrap(heading(gate) - frame.angle)) < 0.001))
+        }
+      }
+    }
+  }
 })

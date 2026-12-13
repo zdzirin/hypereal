@@ -1,12 +1,14 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Ceiling, Exhibition, Finish, Work } from '../../shared/museum'
+import type { Archetype, Ceiling, Exhibition, Finish, Work } from '../../shared/museum'
 import { ENTRANCE, randomSource } from '../../shared/rooms'
 import { doorWall, type Gate } from './labyrinth'
+import { structure } from './interiors'
 import { artwork } from '../images'
 import { pixelsForWall } from '../printing'
 import {
   APOTHEM,
+  architecture,
   HEIGHT,
   HANG,
   LINTEL,
@@ -46,23 +48,24 @@ type ChamberOptions = {
   update: () => void
 }
 
-const doorway = new T.Shape()
-const base = Math.sqrt(PORTAL ** 2 - LINTEL ** 2)
-doorway.moveTo(-SPAN / 2, 0)
-doorway.lineTo(-base, 0)
-const angle = Math.asin(LINTEL / PORTAL)
-doorway.absarc(0, LINTEL, PORTAL, Math.PI + angle, -angle, true)
-doorway.lineTo(SPAN / 2, 0)
-doorway.lineTo(SPAN / 2, HEIGHT)
-doorway.lineTo(-SPAN / 2, HEIGHT)
-doorway.closePath()
+const heights = { nave: 20, enfilade: 10.5, rotunda: 18, chamber: HEIGHT }
 
-function portalFace(detail = 72) {
-  return new T.ShapeGeometry(doorway, detail)
+function portalFace(height: number) {
+  const doorway = new T.Shape()
+  const base = Math.sqrt(PORTAL ** 2 - LINTEL ** 2)
+  doorway.moveTo(-SPAN / 2, 0)
+  doorway.lineTo(-base, 0)
+  const angle = Math.asin(LINTEL / PORTAL)
+  doorway.absarc(0, LINTEL, PORTAL, Math.PI + angle, -angle, true)
+  doorway.lineTo(SPAN / 2, 0)
+  doorway.lineTo(SPAN / 2, height)
+  doorway.lineTo(-SPAN / 2, height)
+  doorway.closePath()
+
+  return new T.ShapeGeometry(doorway, 72)
 }
 
-// The works retain the same hanging height in every pavilion. The room
-// around them can have a completely different sense of scale.
+// Procedural finishes for exhibitions without commissioned surface maps.
 const finishes = [
   { wall: [0.156, 0.166, 0.17], lamp: '#e6d3ae', inlay: '#be9d73' }, // original cast stone
   { wall: [0.073, 0.145, 0.23], lamp: '#e1ebef', inlay: '#b7cad6' }, // blue plaster
@@ -130,6 +133,11 @@ function wallGroup(yaw: number) {
 
 export class Chamber {
   readonly scene = new T.Group()
+  readonly exteriorGroup = new T.Group()
+  readonly interiorGroup = new T.Group()
+  readonly passage = new T.Group()
+  readonly archetype: Archetype
+  private readonly height: number
   readonly targets: T.Mesh[] = []
   readonly ready: Promise<void>
   private active = true
@@ -151,6 +159,11 @@ export class Chamber {
   constructor(options: ChamberOptions) {
     this.options = options
     const { exhibit } = options
+    this.archetype = architecture(exhibit)
+    this.height = heights[this.archetype]
+    this.scene.add(this.exteriorGroup, this.interiorGroup)
+    this.exteriorGroup.add(this.passage)
+    this.interiorGroup.visible = false
     this.finish = finish(exhibit.id)
     const { materials } = exhibit
     this.materialKey = JSON.stringify(materials)
@@ -159,7 +172,11 @@ export class Chamber {
     this.concrete = options.concrete
     this.stone = options.stone
 
-    this.ceiling()
+    if (this.archetype === 'chamber') this.ceiling()
+    else {
+      const { geometry, material } = structure(this.archetype, this.concrete, this.stone)
+      this.mesh(this.interiorGroup, geometry, material)
+    }
     exhibit.works.forEach((work, i) => this.hang(work, i))
     for (const gate of options.gates) this.opening(gate)
     // A terminal pavilion has seven solid walls, but only six paintings.
@@ -168,7 +185,7 @@ export class Chamber {
       for (let i = 0; i < 8; i++) {
         if (doorWall[options.gates[0]] === i || hung.some((frame) => frame.wall === i)) continue
         const wall = wallGroup(i * OCTANT)
-        this.scene.add(wall)
+        this.interiorGroup.add(wall)
         this.plaster(wall, new T.Vector4())
       }
     }
@@ -177,7 +194,7 @@ export class Chamber {
       const [colour, kind] = key.split('|') as [Colour, TrimKind]
       const merged = mergeGeometries(buffers)
       buffers.forEach((g) => g.dispose())
-      this.mesh(this.scene, merged, this.trimMaterial(colour, kind))
+      this.mesh(this.interiorGroup, merged, this.trimMaterial(colour, kind))
     }
     this.trim.clear()
     this.ready = Promise.all(this.jobs).then(() => {
@@ -200,8 +217,16 @@ export class Chamber {
     })
   }
 
-  matches(gates: Gate[], materials: Exhibition['materials']) {
-    return this.gates.join() === gates.join() && this.materialKey === JSON.stringify(materials)
+  matches(gates: Gate[], exhibit: Exhibition) {
+    return (
+      this.gates.join() === gates.join() &&
+      this.archetype === architecture(exhibit) &&
+      this.materialKey === JSON.stringify(exhibit.materials)
+    )
+  }
+
+  get style() {
+    return { chamber: 0, nave: 1, rotunda: 2, enfilade: 3 }[this.archetype]
   }
 
   get gates() {
@@ -311,7 +336,7 @@ export class Chamber {
     const { materials } = this.options.exhibit
     const style = materials ?? finishes[this.ceilingStyle]
     const shell = this.mesh(
-      this.scene,
+      this.interiorGroup,
       new T.RingGeometry(3.655, (APOTHEM + 0.025) / Math.cos(OCTANT / 2), 8, 1, Math.PI / 8),
       new T.ShaderMaterial({
         vertexShader: surfaceVertex,
@@ -344,7 +369,7 @@ export class Chamber {
       kind: TrimKind = 'trim',
     ) => {
       this.detail(
-        this.scene,
+        this.interiorGroup,
         new T.RingGeometry(inside, outside, 96).rotateX(Math.PI / 2),
         tone,
         0,
@@ -356,7 +381,7 @@ export class Chamber {
     // Layered drum skylight, with a bronze reveal.
     ring(0, 3.36, HEIGHT + 1.5, style.lamp, 'lamp')
     const drum = this.mesh(
-      this.scene,
+      this.interiorGroup,
       new T.CylinderGeometry(3.34, 3.36, 1.68, 96, 1, true),
       new T.ShaderMaterial({
         side: T.BackSide,
@@ -381,7 +406,7 @@ export class Chamber {
     for (let i = 1; i < 5; i++) ring(0.77 * i, 0.77 * i + 0.044, HEIGHT + 1.39, '#b8a281', 'metal')
     for (let i = 0; i < 24; i++) {
       this.detail(
-        this.scene,
+        this.interiorGroup,
         new T.BoxGeometry(0.038, 0.07, 3.36).translate(0, 0, 1.68).rotateY((i * Math.PI) / 12),
         '#a29177',
         0,
@@ -403,7 +428,7 @@ export class Chamber {
       for (let i = 0; i < 48; i++) {
         const m = i % 2 ? 0.65 : 1.45
         this.detail(
-          this.scene,
+          this.interiorGroup,
           new T.BoxGeometry(0.032, 0.04, m).translate(0, 0, 3.47 + m / 2).rotateY((i * Math.PI) / 24),
           '#b28e4b',
           0,
@@ -420,10 +445,10 @@ export class Chamber {
       for (let i = -Math.floor(6.9 / spacing); i <= Math.floor(6.9 / spacing); i++) {
         const x = i * spacing
         const length = 2 * Math.min(APOTHEM, APOTHEM * Math.SQRT2 - Math.abs(x))
-        this.box(this.scene, shade, 0.13, 0.32, length, x, HEIGHT - 0.34, 0)
+        this.box(this.interiorGroup, shade, 0.13, 0.32, length, x, HEIGHT - 0.34, 0)
         if (this.ceilingStyle === 2)
-          this.box(this.scene, '#683d25', 0.08, 0.025, length, x, HEIGHT - 0.506, 0)
-        else this.box(this.scene, '#b7ccc2', length, 0.091, 0.05, 0, HEIGHT - 0.545, x)
+          this.box(this.interiorGroup, '#683d25', 0.08, 0.025, length, x, HEIGHT - 0.506, 0)
+        else this.box(this.interiorGroup, '#b7ccc2', length, 0.091, 0.05, 0, HEIGHT - 0.545, x)
       }
     }
     if (this.ceilingStyle === 1) {
@@ -432,7 +457,7 @@ export class Chamber {
         const d = APOTHEM / Math.cos(theta - Math.round(theta / OCTANT) * OCTANT)
         const length = Math.hypot(d - 3.55, 0.44)
         this.detail(
-          this.scene,
+          this.interiorGroup,
           new T.BoxGeometry(0.12, 0.39, length)
             .rotateX(0.12)
             .translate(0, 0, (d + 3.55) * 0.5)
@@ -503,7 +528,7 @@ export class Chamber {
     }
   }
 
-  private plasterMaterial(parent: T.Object3D, frame?: T.Vector4) {
+  private plasterMaterial(parent: T.Object3D, frame?: T.Vector4, center = HANG) {
     const { light } = this.options
     const uniforms = {
       wallMap: this.wall.map,
@@ -518,7 +543,9 @@ export class Chamber {
       tint: { value: new T.Vector3(...finishes[this.finish].wall) },
       finish: { value: this.finish },
       w: { value: SPAN },
-      h: { value: HEIGHT },
+      h: { value: this.height },
+      pictureY: { value: center },
+      galleryStyle: { value: this.style },
       frame: { value: frame ?? new T.Vector4() },
       ...mistUniforms(this.options.sky),
     }
@@ -530,21 +557,21 @@ export class Chamber {
     })
   }
 
-  private plaster(parent: T.Object3D, frame?: T.Vector4) {
+  private plaster(parent: T.Object3D, frame?: T.Vector4, center = HANG) {
     const { light } = this.options
     const { materials } = this.options.exhibit
-    const material = this.plasterMaterial(parent, frame)
+    const material = this.plasterMaterial(parent, frame, center)
     this.mesh(
       parent,
-      frame ? new T.PlaneGeometry(SPAN + 0.006, HEIGHT) : portalFace(),
+      frame ? new T.PlaneGeometry(SPAN + 0.006, this.height) : portalFace(this.height),
       material,
       0,
-      frame ? HEIGHT / 2 : 0,
+      frame ? this.height / 2 : 0,
       0,
       { wall: true },
     )
     // Corner reveal and two small base grooves.
-    if (frame && this.ceilingStyle) {
+    if (frame && this.archetype === 'chamber' && this.ceilingStyle) {
       const wood = this.ceilingStyle === 2
       const trim =
         materials?.trim ??
@@ -585,7 +612,7 @@ export class Chamber {
       }
     }
     const seam = light ? '#6e685d' : '#2a2826'
-    this.box(parent, seam, 0.022, HEIGHT, 0.012, SPAN / 2 - 0.011, HEIGHT / 2, 0.005)
+    this.box(parent, seam, 0.022, this.height, 0.012, SPAN / 2 - 0.011, this.height / 2, 0.005)
     const portalOuter = Math.sqrt((PORTAL + 0.034) ** 2 - LINTEL ** 2)
     const width = frame ? SPAN : (SPAN - 2 * portalOuter) / 2
     const sides = frame ? [0] : [-1, 1]
@@ -617,9 +644,15 @@ export class Chamber {
 
   private hang(work: Work, index: number) {
     const { light } = this.options
-    const { width: w, height: h, angle: yaw, offset } = mount(index, work.ratio, this.gates)
+    const {
+      width: w,
+      height: h,
+      angle: yaw,
+      offset,
+      center,
+    } = mount(index, work.ratio, this.gates, this.archetype)
     const wall = wallGroup(yaw)
-    this.scene.add(wall)
+    this.interiorGroup.add(wall)
     if (offset >= 0) {
       const pair = offset
         ? mount(index + 1, this.options.exhibit.works[index + 1].ratio, this.gates)
@@ -632,10 +665,11 @@ export class Chamber {
           pair ? pair.width * 0.5 + 0.052 : 0,
           pair ? pair.height * 0.5 + 0.052 : 0,
         ),
+        center,
       )
     }
     const dark = light ? '#322a21' : '#130f0a'
-    this.box(wall, dark, w + 0.126, h + 0.126, 0.113, offset, HANG, 0.072)
+    this.box(wall, dark, w + 0.126, h + 0.126, 0.113, offset, center, 0.072)
     this.box(
       wall,
       light ? '#907550' : '#ac9163',
@@ -643,11 +677,11 @@ export class Chamber {
       h + 0.095,
       0.12,
       offset,
-      HANG,
+      center,
       0.073,
       'metal',
     )
-    this.box(wall, '#2b2117', w + 0.063, h + 0.063, 0.127, offset, HANG, 0.074)
+    this.box(wall, '#2b2117', w + 0.063, h + 0.063, 0.127, offset, center, 0.074)
     const baseColor = new T.Color(light ? '#a9a394' : '#403932').convertLinearToSRGB()
     const surface = new T.ShaderMaterial({
       vertexShader: surfaceVertex,
@@ -661,7 +695,7 @@ export class Chamber {
         isPlaque: { value: 0 },
       },
     })
-    this.mesh(wall, new T.PlaneGeometry(w, h), surface, offset, HANG, 0.14, { work: index })
+    this.mesh(wall, new T.PlaneGeometry(w, h), surface, offset, center, 0.14, { work: index })
     this.panels.push(surface)
     // On a phone, hang small prints behind the visitor while the first wall
     // loads. The room can open as soon as all six frames have a picture.
@@ -671,8 +705,10 @@ export class Chamber {
     this.jobs.push(this.loadImage(index, lowRes || behind))
     const label = this.own(canvasTexture(900, 480, (ctx) => plaque(ctx, work, index, light)))
     label.anisotropy = 8
-    const mx = offset ? Math.sign(offset) * (PAIR_SPACING + w / 2 + 0.32) : w / 2 + 0.44
-    this.box(wall, dark, 0.392, 0.21, 0.02, mx, 1.35, 0.012)
+    const below = offset && this.archetype === 'enfilade'
+    const labelY = below ? 0.79 : 1.35
+    const mx = below ? offset : offset ? Math.sign(offset) * (PAIR_SPACING + w / 2 + 0.32) : w / 2 + 0.44
+    this.box(wall, dark, 0.392, 0.21, 0.02, mx, labelY, 0.012)
     const plaqueBase = new T.Color(light ? '#dbd6ca' : '#2d2b26').convertLinearToSRGB()
     this.mesh(
       wall,
@@ -690,7 +726,7 @@ export class Chamber {
         },
       }),
       mx,
-      1.35,
+      labelY,
       0.025,
       { work: index },
     )
@@ -749,9 +785,9 @@ export class Chamber {
   private opening(side: Gate) {
     const { light } = this.options
     const wall = wallGroup(heading(side))
-    this.scene.add(wall)
-    // Preserve the gallery-side opening and exact ray target. The outer
-    // bronze throat, quay and frieze belong to the same batch at every LOD.
+    this.interiorGroup.add(wall)
+    // The circular plaster cut and its picking target sit inside the
+    // rectangular bronze lining shared by the two portal passes.
     this.plaster(wall)
     this.detail(
       wall,

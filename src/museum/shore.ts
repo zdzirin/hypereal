@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { GATES, HORIZON, siteIndex, type Tile, type Tour } from './labyrinth'
-import { SEA_LEVEL, HUB_RADIUS, INTERVAL, heading, onAxis } from './plan'
+import { Batch } from './atrium-landmark'
+import { PORTAL_RANGE, SEA_LEVEL, HUB_RADIUS, INTERVAL, heading, onAxis } from './plan'
 import { grading, horizonFog, horizonUniforms, mistUniforms, type MistUniforms } from './shaders'
+import type { Chamber } from './chamber'
 import { vessel, type Detail } from './vessel'
 import { studiesFor } from '../../shared/rooms'
 import type { Finish } from '../../shared/museum'
@@ -23,9 +25,11 @@ const vertexShader = /* glsl */ `
   void main(){
     vec3 p=position;
     if(-p.z>${INTERVAL / 2 - 0.01}) p.z-=surface.w;
-    if((finish.x==4. && accent.w>.5) || (finish.x==6. && accent.w<.5)) p=vec3(0.);
+    // Close the recess for the reflected camera and distant shells.
+    if((finish.x==4. && accent.w>.5 && cameraPosition.y>0. &&
+        distance(modelMatrix[3].xz,cameraPosition.xz)<${PORTAL_RANGE}.) || (finish.x==6. && accent.w<.5)) p=vec3(0.);
     label=accent.w-1.;
-    world=(instanceMatrix*vec4(p,1.)).xyz;
+    world=(modelMatrix*instanceMatrix*vec4(p,1.)).xyz;
     N=mat3(instanceMatrix)*normal;
     tint=instanceColor;
     trim=finish.x==3.?lamp:accent.rgb;
@@ -124,10 +128,13 @@ const fragmentShader = /* glsl */ `
     #include <colorspace_fragment>
   }`
 
-// At most two batches per tier, including portals, blades, lanterns and spans.
+// The background fleet takes two batches per tier. Each furnished room
+// owns its two elevations and a shared batch for sleeves and bridges.
 export class Shore {
   private material: T.ShaderMaterial
   private layers: T.InstancedMesh[] = []
+  private mounted = new Map<Chamber, T.InstancedMesh[]>()
+  private residents = new Map<bigint, Chamber>()
   private titles?: T.CanvasTexture
   private labels = new Map<bigint, number>()
   private slots = new Map<string, Slot>()
@@ -167,20 +174,46 @@ export class Shore {
     })
     for (const level of [0, 1, 2] as Detail[])
       for (const open of [false, true]) {
-        const geometry = vessel(level, open)
-        geometry.computeVertexNormals()
-        const count = 4 * (2 * HORIZON + 1) ** 2
-        geometry.setAttribute('lamp', new T.InstancedBufferAttribute(new Float32Array(count * 3), 3))
-        for (const name of ['surface', 'accent'])
-          geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(count * 4), 4))
-        const mesh = new T.InstancedMesh(geometry, this.material, count)
+        const mesh = this.batch(vessel(level, open), 4 * (2 * HORIZON + 1) ** 2)
         mesh.name = 'Vessel ' + level + (open ? ' portal' : ' wall')
-        mesh.setColorAt(0, new T.Color())
-        mesh.frustumCulled = false
-        mesh.count = 0
         scene.add(mesh)
         this.layers.push(mesh)
       }
+  }
+
+  private batch(geometry: T.BufferGeometry, count: number) {
+    geometry.computeVertexNormals()
+    geometry.setAttribute('lamp', new T.InstancedBufferAttribute(new Float32Array(count * 3), 3))
+    for (const name of ['surface', 'accent'])
+      geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(count * 4), 4))
+    const mesh = new T.InstancedMesh(geometry, this.material, count)
+    mesh.setColorAt(0, new T.Color())
+    mesh.frustumCulled = false
+    mesh.count = 0
+    return mesh
+  }
+
+  private mount(residents: Map<bigint, Chamber>) {
+    this.residents = residents
+    const keep = new Set(residents.values())
+    for (const [room, batches] of this.mounted) {
+      if (keep.has(room)) continue
+      for (const mesh of batches) {
+        mesh.geometry.dispose()
+        mesh.dispose()
+      }
+      this.mounted.delete(room)
+    }
+    for (const room of keep) {
+      if (this.mounted.has(room)) continue
+      const solid = this.batch(vessel(0, false), 4)
+      const lining = new Batch()
+      const pierced = this.batch(vessel(0, true, lining), 4)
+      const passage = this.batch(lining.build(), 4)
+      room.exteriorGroup.add(solid, pierced)
+      room.passage.add(passage)
+      this.mounted.set(room, [solid, pierced, passage])
+    }
   }
 
   private async load(slot: Slot) {
@@ -210,7 +243,8 @@ export class Shore {
     }
   }
 
-  update(tour: Tour, passages: Float32Array, mounted?: ReadonlySet<bigint>) {
+  update(tour: Tour, passages: Float32Array, mounted = new Map<bigint, Chamber>()) {
+    this.mount(mounted)
     if (mounted && this.redraw) {
       if (!this.titles) {
         const canvas = document.createElement('canvas')
@@ -276,7 +310,8 @@ export class Shore {
       this.view.copy(view)
       this.frustum.setFromProjectionMatrix(view)
     }
-    for (const layer of this.layers) layer.count = 0
+    const batches = [...this.layers, ...Array.from(this.mounted.values()).flat()]
+    for (const layer of batches) layer.count = 0
     const matrix = new T.Matrix4(),
       tone = new T.Color(),
       accent = new T.Color(),
@@ -302,11 +337,14 @@ export class Shore {
       accent
         .set(materials?.inlay ?? ['#b58857', '#717782', '#78a494', '#ae7449'][family])
         .convertLinearToSRGB()
-      for (const gate of GATES) {
-        const open = tile.gates.includes(gate)
-        const mesh = this.layers[tier * 2 + Number(open)]
+      const room = this.residents.get(tile.rank)
+      const local = room && this.mounted.get(room)
+      const place = (mesh: T.InstancedMesh, gate: (typeof GATES)[number]) => {
         const i = mesh.count++
-        mesh.setMatrixAt(i, matrix.makeRotationY(-heading(gate)).setPosition(x, 0, z))
+        mesh.setMatrixAt(
+          i,
+          matrix.makeRotationY(-heading(gate)).setPosition(local ? 0 : x, 0, local ? 0 : z),
+        )
         mesh.setColorAt(i, tone)
         const attr = mesh.geometry.attributes
         attr.surface.setXYZW(
@@ -319,8 +357,13 @@ export class Shore {
         attr.lamp.setXYZ(i, lamp.r, lamp.g, lamp.b)
         attr.accent.setXYZW(i, accent.r, accent.g, accent.b, this.labels.get(tile.rank) ?? 0)
       }
+      for (const gate of GATES) {
+        const open = tile.gates.includes(gate)
+        place(local ? local[Number(open)] : this.layers[tier * 2 + Number(open)], gate)
+        if (local && open) place(local[2], gate)
+      }
     }
-    for (const mesh of this.layers) {
+    for (const mesh of batches) {
       mesh.visible = mesh.count > 0
       if (!mesh.visible) continue
       const { surface, accent, lamp } = mesh.geometry.attributes
@@ -334,6 +377,7 @@ export class Shore {
     }
   }
   dispose() {
+    this.mount(new Map())
     this.titles?.dispose()
     this.slots.clear()
     for (const mesh of this.layers) {

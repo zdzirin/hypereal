@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { plaza } from './atrium-materials'
 import { WIDTH, WINDOW } from './labyrinth'
-import { CROSS_HALF, HUB_RADIUS, INTERVAL, SEA_LEVEL, REVEAL, VOID_RADIUS } from './plan'
+import { bench, CROSS_HALF, HUB_RADIUS, INTERVAL, SEA_LEVEL, REVEAL, VOID_RADIUS } from './plan'
 
 // Work in display colours for the hand-graded materials, then return to linear light
 // before the renderer writes to either the reflection buffer or the screen.
@@ -336,6 +336,12 @@ const voidSky = /* glsl */ `
   }
 `
 
+// Same material roles in the wall lighting and the local mirror.
+const galleryStyle = /* glsl */ `
+  uniform int galleryStyle;
+  const int CLASSIC=0, NAVE=1, ROTUNDA=2, ENFILADE=3;
+`
+
 export const wallFragment = /* glsl */ `
   varying vec3 local;
   varying vec3 world;
@@ -344,6 +350,8 @@ export const wallFragment = /* glsl */ `
   uniform float day;
   uniform float gate;
   uniform float h;
+  uniform float pictureY;
+  ${galleryStyle}
   uniform float w;
   uniform vec4 frame;
   uniform vec3 tint;
@@ -416,6 +424,32 @@ export const wallFragment = /* glsl */ `
     result+=mix(vec3(.05,.045,.035),vec3(.14,.131,.121),day)*pow(y/h,1.9)*grazing;
     result+=gold*rim*mix(.31,.165,day);
     if(mapped) result+=gold*spec;
+    // Light from the two long roof slots grazes the cast lifts. The
+    // suspended slab shades the ends more than the two longitudinal walls.
+    if(galleryStyle==NAVE){
+      float sky=pow(clamp(y/h,0.,1.),2.25);
+      float slot=.45+.55*abs(N.x);
+      float shafts=smoothstep(-.35,.24,x+1.65-.24*(h-y));
+      float light=sky*slot+.22*shafts*smoothstep(2.,16.,y);
+      vec3 concrete=mix(vec3(.42,.419,.405),cool,.48);
+      result=concrete*(.67+.49*light)*grazing;
+      result+=vec3(.38,.47,.56)*light+vec3(.2,.25,.3)*rim;
+      vec2 lift=vec2(w/3.,2.5);
+      vec2 edge=abs(fract((p+vec2(w/6.,0.))/lift+.5)-.5)*lift;
+      float hole=length(edge-vec2(.24,.27));
+      result*=1.-.28*(1.-smoothstep(.001,.008+fwidth(x),edge.x))
+                -.42*(1.-smoothstep(.021,.032+fwidth(y),hole));
+      result*=1.-.21*exp(-edge.y*6.);
+    }else if(galleryStyle==ROTUNDA){
+      result=result*.64+vec3(.058,.105,.14)*(.8+.58*wash);
+      result*=1.-.66*smoothstep(4.5,5.5,y);
+    }else if(galleryStyle==ENFILADE){
+      vec3 travertine=mix(vec3(.836,.764,.668),cool,.29);
+      result=travertine*(.78+.18*wash+.2*smoothstep(4.,9.,y))*diffuse;
+      float joint=abs(fract(y/.81+.5)-.5);
+      result*=1.-.16*(1.-smoothstep(.001,.006+fwidth(y),joint));
+      result*=.74+.26*smoothstep(0.,.76,side);
+    }
     if(gate<.5){
       // Two diffused ellipses model the cross-lit picture plane.
       float breadth = 1.92 + max(0.,4.3-y)*.32;
@@ -425,10 +459,10 @@ export const wallFragment = /* glsl */ `
       float lobe=gaussian(vec2((abs(x)-1.06)/1.14,(y-3.32)/1.98));
       float pool = (.62*focus+.17*lobe+.21*cone*smoothstep(0.,1.6,y)) * (1.-smoothstep(4.15,5.65,y));
       pool*=diffuse;
-      result+=mix(vec3(.42,.33,.22),vec3(.22,.208,.185),day)*pool;
+      result+=mix(vec3(.42,.33,.22),vec3(.22,.208,.185),day)*pool*(galleryStyle==ENFILADE ? .43:1.);
       // Pigment, grain and light belong to the room. Keep the canvases
       // independently lit so their colours hold from one gallery to another.
-      if(hasWall){
+      if(hasWall || galleryStyle!=CLASSIC){
         result*=.73+.27*smoothstep(0.,1.,side);
       } else if(finish>.5 && finish<1.5){
         result=mix(result,tint+vec3(.29,.36,.46)*pool,.71);
@@ -458,7 +492,7 @@ export const wallFragment = /* glsl */ `
         result+=vec3(.68,.43,.046)*exp(-abs(y-5.27)*4.9);
       }
       // Contact and penumbra below the stretcher.
-      vec2 c = p-vec2(0.,2.14);
+      vec2 c = p-vec2(0.,pictureY);
       vec2 bounds=frame.xy;
       if(frame.z>0.) {
         if(x<0.) bounds=frame.zw;
@@ -641,6 +675,9 @@ export const floorShader = {
     uniform float day;
     uniform float radius;
     uniform float interval;
+    #ifdef GALLERY
+    ${galleryStyle}
+    #endif
     uniform vec2 gridOrigin;
     uniform vec4 passages[${WIDTH * WIDTH}];
     #ifdef CUSTOM_FLOORS
@@ -826,7 +863,24 @@ export const floorShader = {
       }
       #endif
       float fresnel=pow(1.-view,3.);
-      result=mix(result,mirror,mix(.26,.115,day)+fresnel*.22+variation*.04);
+      float reflectance=mix(.26,.115,day)+fresnel*.22+variation*.04;
+      // The shared passage changes mirrors at the handoff. Matte basalt
+      // keeps this part of the floor identical in both domains.
+      result=mix(result,mirror,reflectance*smoothstep(-.01,.46,edge));
+      #ifdef GALLERY
+      if(galleryStyle==NAVE){
+        vec2 q=abs(p-vec2(${bench.x},0.))-vec2(${bench.width / 2},${bench.length / 2});
+        result*=1.-.56*exp(-length(max(q,0.))*4.);
+        float light=gaussian((p-vec2(3.86,-1.))/vec2(1.36,5.2));
+        result+=vec3(.14,.16,.19)*light;
+      } else if(galleryStyle==ROTUNDA){
+        result+=vec3(.19,.23,.26)*(1.-smoothstep(2.1,3.33,length(p)));
+      } else if(galleryStyle==ENFILADE){
+        float pool=max(abs(p.x)-1.3,abs(p.y)-2.5);
+        result=mix(result,vec3(.055,.081,.086)+mirror*.56,1.-smoothstep(-.01,.0,pool));
+        result+=vec3(.37,.27,.16)*(1.-smoothstep(.0,.018,abs(pool-.026)));
+      }
+      #endif
       result+=mix(vec3(.046,.041,.035),vec3(.21,.19,.16),day)*pool;
       result+=vec3(1.,.82,.61)*strip*(.14+.12*day);
       float patina=(grain.x-.26)*.21+(marks-.68)*.135+(n-.26)*.13;
@@ -853,6 +907,9 @@ export const floorShader = {
       vec3 brass=vec3(.81,.66,.42);
       #ifdef CUSTOM_FLOORS
       brass=floorInlays[slot];
+      #endif
+      #ifdef GALLERY
+      if(galleryStyle==CLASSIC || galleryStyle==ROTUNDA)
       #endif
       result=mix(result,brass,.55*(1.-smoothstep(.001,.006+fwidth(line),line)));
       result=gradeHighlight(result);

@@ -14,11 +14,11 @@ import {
 } from './labyrinth'
 import { VoidSky, type SkyMode } from './voidSky'
 import { Shore } from './shore'
+import { Portals, isInsideRoom } from './portal'
 import { Chamber } from './chamber'
 import { Rotunda } from './atrium-landmark'
 import {
   APOTHEM,
-  REVEAL,
   SEA_LEVEL,
   INTERVAL,
   OCTANT,
@@ -145,6 +145,8 @@ export class World {
   private voidSky = this.own(new VoidSky())
   private skies = new Map<string, { texture: T.Texture; loadedAt?: number }>()
   private floor: Reflector
+  private gallery!: Reflector
+  private portals = this.own(new Portals())
   private dry!: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>
   private shore: Shore
   private entry = new T.Group()
@@ -164,7 +166,6 @@ export class World {
     this.update = update
     this.stone = this.texture('stone')
     this.concrete = this.texture('concrete')
-    this.scene.background = this.voidSky.background
     this.sky()
     this.atrium = this.own(new Rotunda(this.update))
     this.floor = this.pavement()
@@ -185,6 +186,65 @@ export class World {
     ]).then(() => undefined)
   }
 
+  get archetype() {
+    return this.center?.archetype
+  }
+
+  render(renderer: T.WebGLRenderer, camera: T.PerspectiveCamera, pose: Pose) {
+    const previous = renderer.autoClear
+    renderer.autoClear = false
+    // A Scene.background colour forces a full clear even with autoClear off.
+    renderer.setClearColor(this.voidSky.background)
+    renderer.clear(true, true, true)
+    this.portals.begin(camera)
+    const inside = isInsideRoom(pose) ? this.center : undefined
+    const interior = (room: Chamber) => {
+      const group = room.interiorGroup
+      group.visible = true
+      group.add(this.gallery, room.passage)
+      const uniforms = (this.gallery.material as T.ShaderMaterial).uniforms
+      uniforms.galleryStyle.value = room.style
+      try {
+        renderer.render(group, camera)
+      } finally {
+        group.visible = false
+        group.remove(this.gallery)
+        room.exteriorGroup.add(room.passage)
+      }
+    }
+    try {
+      if (inside) {
+        inside.scene.updateMatrixWorld()
+        interior(inside)
+        const visible = this.portals.through(renderer, camera, inside, 'out', () => {
+          inside.exteriorGroup.visible = false
+          try {
+            renderer.render(this.scene, camera)
+            // The bridge and landing continue beyond the outer mask.
+            renderer.render(inside.passage, camera)
+          } finally {
+            inside.exteriorGroup.visible = true
+          }
+        })
+        if (!visible) return
+      } else renderer.render(this.scene, camera)
+
+      // Far first: the colour through an aligned second opening must be
+      // there before the near mask restores its own aperture depth.
+      const distance = (room: Chamber) => camera.position.distanceToSquared(room.scene.position)
+      const rooms = [...this.chambers.values()].sort((a, b) => distance(b) - distance(a))
+      for (const room of rooms) {
+        if (room === inside) continue
+        this.portals.through(renderer, camera, room, inside ? 'neighbour' : 'in', () => interior(room))
+      }
+    } finally {
+      const stencil = renderer.state.buffers.stencil
+      stencil.setTest(false)
+      stencil.setMask(0xff)
+      renderer.autoClear = previous
+    }
+  }
+
   get targets() {
     return [...this.fixed, ...(this.center?.targets ?? [])]
   }
@@ -193,17 +253,16 @@ export class World {
     this.connectSkies(tour)
     this.center = undefined
     const keep = new Map<string, { tile: Tile; exhibit: Exhibition }>()
-    const mounted = new Set<bigint>()
+    const mounted = new Map<bigint, Chamber>()
     const hang = (tile: Tile, exhibit: Exhibition) => {
       const near = tile === tour.center
       if (exhibit === HUB) return
       const id = tile.key ?? exhibit.id
       if (keep.has(id)) return
       keep.set(id, { tile, exhibit })
-      mounted.add(tile.rank)
       let chamber = this.chambers.get(id)
       // After midnight a new exhibition can take the position next door.
-      if (chamber && !chamber.matches(tile.gates, exhibit.materials)) {
+      if (chamber && !chamber.matches(tile.gates, exhibit)) {
         this.scene.remove(chamber.scene)
         chamber.dispose()
         chamber = undefined
@@ -224,6 +283,7 @@ export class World {
         this.chambers.set(id, chamber)
         this.scene.add(chamber.scene)
       }
+      mounted.set(tile.rank, chamber)
       const p = onAxis(tile.u * INTERVAL, tile.v * INTERVAL)
       chamber.scene.position.set(p.x, 0, p.z)
       if (near) {
@@ -307,13 +367,8 @@ export class World {
 
   setPose(pose: Pose, tour: Tour, camera: T.PerspectiveCamera) {
     this.shore.draw(camera)
-    // One reflection pass. Follow the dry mirror indoors, easing down to
-    // the actual sea plane as the visitor passes through the bronze lining.
     const gate = nearest(pose)
     const distance = along(gate, pose)
-    const outside = tour.center === tour.hub ? 1 : T.MathUtils.smoothstep(distance, APOTHEM, REVEAL)
-    this.floor.position.y = T.MathUtils.lerp(-0.002, SEA_LEVEL, outside)
-    this.dry.position.z = -0.002 - this.floor.position.y
     const u = this.voidSky.uniforms
     const { start, end } = span(tour, gate)
     const neighbour = distance > start ? tour.neighbours[gate] : undefined
@@ -488,6 +543,41 @@ export class World {
     floor.add(this.dry)
     this.fixed.push(this.dry)
     this.scene.add(floor)
+    // Keep the sea mirror on its own plane and show every vessel in it,
+    // even the shell omitted from the outward doorway view.
+    const reflect = floor.onBeforeRender
+    floor.onBeforeRender = (...args) => {
+      const group = this.center?.exteriorGroup
+      const visible = group?.visible
+      if (group) group.visible = true
+      try {
+        reflect.apply(floor, args)
+      } finally {
+        if (group) group.visible = visible!
+      }
+    }
+
+    // One reusable local mirror for the active floor. Its reflected scene is
+    // just the room group, never the world or another Reflector.
+    this.gallery = this.own(
+      new Reflector(this.own(new T.PlaneGeometry(21, 21)), {
+        shader: floorShader,
+        textureWidth: size / 2,
+        textureHeight: size / 2,
+        multisample: 0,
+        clipBias: 0.0005,
+      }),
+    )
+    this.gallery.rotation.x = -Math.PI / 2
+    this.gallery.position.y = -0.002
+    const gallery = this.gallery.material as T.ShaderMaterial
+    gallery.defines.GALLERY = 1
+    gallery.uniforms = {
+      ...u,
+      tDiffuse: gallery.uniforms.tDiffuse,
+      textureMatrix: gallery.uniforms.textureMatrix,
+      galleryStyle: { value: 0 },
+    }
     return floor
   }
 
@@ -499,6 +589,9 @@ export class World {
     if (enabled) material.defines.CUSTOM_FLOORS = 1
     else delete material.defines.CUSTOM_FLOORS
     material.needsUpdate = true
+    const gallery = this.gallery.material as T.ShaderMaterial
+    gallery.defines = { ...material.defines, GALLERY: 1 }
+    gallery.needsUpdate = true
   }
 
   // Keep the same layer when rebasing, even if its images are still in flight.

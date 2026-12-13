@@ -1,8 +1,16 @@
-import type { Viewpoint } from '../../shared/museum'
+import type { Archetype, Exhibition, Viewpoint } from '../../shared/museum'
+import { randomSource } from '../../shared/rooms'
 import { DELTA, doorWall, type Gate, type Tour } from './labyrinth'
 
 import { APOTHEM, REVEAL, INTERVAL, HUB_RADIUS, CAUSEWAY } from './dimensions'
 export * from './dimensions'
+
+const styles: Archetype[] = ['nave', 'enfilade', 'rotunda', 'chamber']
+export function architecture(exhibit: Exhibition) {
+  return (
+    exhibit.archetype ?? styles[Math.floor(randomSource(exhibit.id + ':architecture')() * styles.length)]
+  )
+}
 
 // Metres, clockwise from the front wall. Each of the four diagonal walls can open.
 export const SPAN = 2 * APOTHEM * Math.tan(Math.PI / 8)
@@ -10,6 +18,8 @@ export const HEIGHT = 5.95
 export const EYE = 1.69
 export const HANG = 2.14
 export const PORTAL = 2.52
+export const THROAT = { halfWidth: PORTAL + 0.05, height: 5.17, sleeve: 2.4 }
+export const PORTAL_RANGE = 40
 export const LINTEL = 2.18
 export const OCTANT = Math.PI / 4
 export const NEAR = 0.75
@@ -31,13 +41,27 @@ export function hanging(gates: readonly Gate[]) {
   return result.slice(0, 6)
 }
 
-export function mount(index: number, aspect: number, gates: readonly Gate[] = [1, -1]) {
+export function mount(
+  index: number,
+  aspect: number,
+  gates: readonly Gate[] = [1, -1],
+  style?: Archetype,
+) {
   const { wall, offset } = hanging(gates)[index]
-  const width = offset
-    ? Math.min(2.15, 2.1 * aspect)
-    : Math.min(index === 0 ? 4.28 : 3.58, (index === 0 ? 3 : 2.75) * aspect)
+  const tall = style === 'nave' && !offset
+  const width = tall
+    ? Math.min(4.42, (index === 0 ? 5.4 : 4.65) * aspect)
+    : offset
+      ? Math.min(2.15, 2.1 * aspect)
+      : Math.min(index === 0 ? 4.28 : 3.58, (index === 0 ? 3 : 2.75) * aspect)
   const height = width / aspect
-  return { width, height, angle: wrap(wall * OCTANT), offset }
+  return {
+    width,
+    height,
+    center: tall ? Math.max(2.6, height / 2 + 0.95) : HANG,
+    angle: wrap(wall * OCTANT),
+    offset,
+  }
 }
 
 export function direction(yaw: number) {
@@ -49,11 +73,17 @@ export function wrap(a: number) {
 }
 
 export type Pose = { x: number; z: number; yaw: number; pitch: number }
-export const origin = (portrait: boolean): Pose => ({
+export const origin = (portrait: boolean, style?: Archetype): Pose => ({
   x: portrait ? -1.44 : -1.25,
   z: portrait ? 1.58 : 3.08,
   yaw: portrait ? 0.195 : 0.14,
-  pitch: portrait ? 0.049 : 0.063,
+  pitch: portrait
+    ? 0.049
+    : style === 'nave' || style === 'rotunda'
+      ? 0.295
+      : style === 'enfilade'
+        ? 0.19
+        : 0.063,
 })
 
 /** Collision uses the same eight planes as the rendered chamber. */
@@ -157,6 +187,21 @@ export function limitStep(
   return constrain({ ...to })
 }
 
+// The bench parallels the east picture wall, clear of the four diagonal
+// routes. Resolve against its nearest edge, leaving room for the viewer.
+export const bench = { x: 5.68, z: 0, width: 0.55, length: 2.4 }
+export function avoidBench(point: { x: number; z: number }) {
+  const dx = point.x - bench.x,
+    dz = point.z - bench.z
+  const x = bench.width / 2 + 0.32 - Math.abs(dx),
+    z = bench.length / 2 + 0.32 - Math.abs(dz)
+  if (x > 0 && z > 0) {
+    if (x < z) point.x += dx < 0 ? -x : x
+    else point.z += dz < 0 ? -z : z
+  }
+  return point
+}
+
 export function smooth(t: number) {
   const p = Math.max(0, Math.min(1, t))
   return p * p * p * (p * (p * 6 - 15) + 10)
@@ -198,8 +243,9 @@ export function arrival(
   first: boolean,
   series = false,
   middle = INTERVAL / 2,
+  style?: Archetype,
 ) {
-  const home = origin(portrait)
+  const home = origin(portrait, style)
   const start = -(first ? 11.65 : middle)
   const bearing = heading(side)
   const [du, dv] = DELTA[side]

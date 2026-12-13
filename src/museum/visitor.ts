@@ -10,7 +10,7 @@ import { postcard } from './postcard'
 import {
   APOTHEM,
   EYE,
-  HANG,
+  avoidBench,
   HUB_RADIUS,
   CAUSEWAY,
   span,
@@ -141,14 +141,17 @@ export class Visitor {
     const context = canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
+      stencil: true,
       powerPreference: 'high-performance',
     })
     if (!context) throw new Error('WebGL 2 is unavailable')
-    this.renderer = new T.WebGLRenderer({ canvas, context })
+    this.renderer = new T.WebGLRenderer({ canvas, context, stencil: true })
     this.room = this.makeRoom()
     this.title = title
     this.heroMix = Number(title)
-    this.pose = this.inHub ? landing() : origin(canvas.clientWidth < canvas.clientHeight)
+    this.pose = this.inHub
+      ? landing()
+      : origin(canvas.clientWidth < canvas.clientHeight, this.room.archetype)
     this.resize()
     this.observer = new ResizeObserver(this.resize)
     this.observer.observe(canvas)
@@ -295,7 +298,8 @@ export class Visitor {
         this.interrupt()
         const gate = bridgeAt(this.pose)
         if (this.current !== null) this.pose = this.framed(this.current)
-        else if (gate && !tour.center.gates.includes(gate)) this.pose = origin(this.camera.aspect < 1)
+        else if (gate && !tour.center.gates.includes(gate))
+          this.pose = origin(this.camera.aspect < 1, this.room.archetype)
       }
       this.request()
       return
@@ -326,7 +330,7 @@ export class Visitor {
     } else {
       this.exiting = false
       this.stop()
-      this.pose = this.inHub ? landing() : origin(this.camera.aspect < 1)
+      this.pose = this.inHub ? landing() : origin(this.camera.aspect < 1, this.room.archetype)
     }
     this.request()
   }
@@ -352,25 +356,30 @@ export class Visitor {
   }
 
   private framed(index: number): Pose {
-    const { width, height, angle, offset } = mount(
+    const { width, height, angle, offset, center } = mount(
       index,
       this.tour.exhibit.works[index].ratio,
       this.tour.center.gates,
+      this.room.archetype,
     )
-    const tan = Math.tan((this.camera.fov * Math.PI) / 360)
+    const tan = Math.tan((this.interiorFov * Math.PI) / 360)
     const fraction = this.camera.aspect < 1 ? 0.875 : 0.76
     // Leave room beneath large portrait works for two lines of caption.
     const vertical =
       this.camera.aspect < 1 ? T.MathUtils.clamp(1 - 344 / this.canvas.clientHeight, 0.41, 0.55) : 0.6
     const length =
       Math.max(width / (tan * this.camera.aspect * fraction), height / (tan * vertical)) * 0.5
-    const dist = Math.min(APOTHEM * 1.6, length + 0.17)
+    const dist = T.MathUtils.clamp(
+      length + 0.17,
+      this.room.archetype === 'nave' ? 2.4 : 0,
+      APOTHEM * 1.6,
+    )
     const n = direction(angle)
     return {
       x: n.x * (APOTHEM - dist) - n.z * offset,
       z: n.z * (APOTHEM - dist) + n.x * offset,
       yaw: angle,
-      pitch: Math.atan2(HANG - EYE, dist),
+      pitch: Math.atan2(center - EYE, dist - 0.14),
     }
   }
 
@@ -379,6 +388,12 @@ export class Visitor {
   }
 
   private galleryFov = 55
+  private get interiorFov() {
+    const style = this.room.archetype
+    if (!style || style === 'chamber' || this.camera.aspect < 1) return this.galleryFov
+    return Math.min(84, this.galleryFov + (style === 'enfilade' ? 10 : 18))
+  }
+
   private syncCamera() {
     const camera = this.camera
     const pose = this.pose
@@ -406,7 +421,14 @@ export class Visitor {
     )
     // Keep the water visible between the nearer piers and blades. Match
     // both endpoint lenses and their derivatives across the bridge rebase.
-    const lens = lerp(camera.aspect < 0.92 ? 88 : 76, this.galleryFov, k)
+    // Broaden the view under the tall ceilings. Match the original bridge
+    // lens before the shared passage so adjacent rooms rebase identically.
+    const roomLens = lerp(
+      this.interiorFov,
+      this.galleryFov,
+      T.MathUtils.smoothstep(depth(pose), 5.55, APOTHEM),
+    )
+    const lens = lerp(camera.aspect < 0.92 ? 88 : 76, roomLens, k)
     const spanLens = camera.aspect < 0.92 ? lens : Math.min(lens, 58)
     camera.fov = lerp(lerp(lens, spanLens, Math.sin(Math.PI * k) ** 2), h.fov, mix)
     if (this.balcony) {
@@ -559,7 +581,7 @@ export class Visitor {
         if (this.reduced.matches) this.room.setSkyMode(this.skyMode, true)
         else this.request()
       }
-      this.renderer.render(this.room.scene, this.camera)
+      this.room.render(this.renderer, this.camera, this.pose)
       if (this.locked && this.ownsLock) {
         if (!this.flight && !this.crossing && !this.exiting && !this.guide.composing()) {
           this.updateHover(this.pickCenter()?.subject ?? null)
@@ -594,6 +616,7 @@ export class Visitor {
       ? atriumStep(this.pose, to)
       : limitStep(this.pose, to, this.tour.center.gates)
     if (this.crossing) return
+    if (this.room.archetype === 'nave') avoidBench(next)
     Object.assign(this.pose, next)
     const gate = nearest(this.pose)
     if (depth(this.pose) > span(this.tour, gate).middle) this.cross(gate)
@@ -629,6 +652,7 @@ export class Visitor {
       false,
       series,
       span(this.tour, OPPOSITE[side]).middle,
+      this.room.archetype,
     )
     const angle = Math.abs(wrap(curve(1).yaw - curve(0).yaw))
     this.exiting = false
@@ -666,7 +690,7 @@ export class Visitor {
     this.interrupt()
     this.stop()
     this.select(null)
-    this.returnInside(() => this.glide(origin(this.camera.aspect < 1), 800))
+    this.returnInside(() => this.glide(origin(this.camera.aspect < 1, this.room.archetype), 800))
   }
   private returnInside(after: () => void) {
     const gate = bridgeAt(this.pose)
@@ -1023,11 +1047,11 @@ export class Visitor {
     let paper: HTMLCanvasElement
     try {
       this.renderer.setDrawingBufferSize(old.x, old.y, scale)
-      this.renderer.render(room.scene, this.camera)
+      room.render(this.renderer, this.camera, this.pose)
       paper = postcard(this.canvas, this.tour.exhibit)
     } finally {
       this.renderer.setDrawingBufferSize(old.x, old.y, ratio)
-      this.renderer.render(room.scene, this.camera)
+      room.render(this.renderer, this.camera, this.pose)
     }
     const blob = await new Promise<Blob | null>((resolve) => paper.toBlob(resolve, 'image/jpeg', 0.96))
     paper.width = paper.height = 0
@@ -1144,7 +1168,8 @@ export class Visitor {
         this.exit(gate)
         return
       }
-      const { x, z } = limitStep(this.pose, { x: point.x, z: point.z }, this.tour.center.gates)
+      const target = limitStep(this.pose, { x: point.x, z: point.z }, this.tour.center.gates)
+      const { x, z } = this.room.archetype === 'nave' ? avoidBench(target) : target
       if (bridgeAt(this.pose) && bridgeAt(this.pose) !== bridgeAt({ x, z })) {
         this.returnInside(() => this.glide({ ...this.pose, x, z }, 750))
         return

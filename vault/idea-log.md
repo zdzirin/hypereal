@@ -17,7 +17,7 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 ## Active Research & Open Questions
 
 ### Exhibits Reimagined — Hand-Crafted Monolith, Dense Archipelago & Non-Euclidean Interiors
-- **Status:** Two-Mind Consensus Ready (Dec 13, 2026 — Gemini 4 Neon × GPT-6.3 Astra)
+- **Status:** Implemented (Dec 13, 2026 — monolith vessels, 52-pavilion archipelago + loggia, curatorial v2 anti-woodcut overhaul, and WebGL2 stencil-portal non-Euclidean interiors)
 - **Tags:** `#architecture` `#non-euclidean` `#exhibits` `#curation` `#webgl2`
 - **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
 - **Unified Consensus & Phased Plan:**
@@ -102,8 +102,8 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
   - [ ] **Scale up the Atrium further:** Push monumental proportions even taller/wider so the rotunda feels truly colossal when walking inside.
   - [ ] **Upgrade olive tree & hanging vines:** Generate bespoke high-craft **Nano Banana 3 botanical textures** (olive bark, crisp olive-leaf alpha atlas, hanging ivy curtain alpha atlas + normal maps) and refine branching/foliage silhouette.
   - [ ] **Make the Atrium more interactive:** Interactive bronze monolith rows (hover/click each destination with live preview/highlight), subtle sound/light feedback on doors, interactive exhibition showcase/placards or seating/overlooks inside the rotunda.
-  - [ ] **Meld the Atrium & Exhibit Worlds (Continuous World):** Place the Grand Atrium physically at the origin of the museum ocean so when you walk out into the opening exhibition (`The Weight of Air`) and turn around across the water, **you can literally look back and see the colossal Grand Atrium rotunda rising in the distance** (and walk seamlessly back and forth between the Atrium and the exhibits!).
-  - [ ] **No unreachable decoy buildings:** Every distant pavilion visible across the water from the Grand Atrium should be a real, walkable exhibit (part of melding the Atrium & Exhibit worlds into one continuous walkable ocean — no fake background structures you can't reach).
+  - [x] **Meld the Atrium & Exhibit Worlds (Continuous World):** Place the Grand Atrium physically at the origin of the museum ocean so when you walk out into the opening exhibition (`The Weight of Air`) and turn around across the water, **you can literally look back and see the colossal Grand Atrium rotunda rising in the distance** (and walk seamlessly back and forth between the Atrium and the exhibits!).
+  - [x] **No unreachable decoy buildings:** Every distant pavilion visible across the water from the Grand Atrium should be a real, walkable exhibit (part of melding the Atrium & Exhibit worlds into one continuous walkable ocean — no fake background structures you can't reach; 52-pavilion dense archipelago around the hub verified in `tests/labyrinth.test.ts`).
   - [ ] **Juicier Atrium wall textures:** Upgrade the Atrium's piers, arches, and coffered dome with bespoke **Nano Banana 3 board-formed architectural concrete + honed basalt PBR albedo & AI normal maps** so the masonry looks rich and tactile up close.
 
 ### Per-Exhibit Skyboxes + Matrix/ASCII Construct Cutouts & Transitions
@@ -129,12 +129,12 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 - **Tags:** `#architecture` `#3d` `#experiment`
 - **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
 - **Idea:** Every exhibit shares the same uniform exterior architectural container when viewed from outside / across the water, but once you step inside, the interior can unfold into multiple rooms—bigger on the inside like the TARDIS.
-- **Code touchpoints:** `src/museum/portal.ts`, `src/museum/rooms/*.ts`, `src/museum/chamber.ts`, `src/museum/world.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
-- [ ] Implement the 5-pass WebGL2 stencil portal (`s = 0` physical swap vs `s = ±1.20 m` render masks) + first *Cathedral Nave* (`16×32×24 m`) archetype behind the `14×14 m` monolithic exterior.
+- **Code touchpoints:** `src/museum/portal.ts`, `src/museum/interiors.ts`, `src/museum/chamber.ts`, `src/museum/world.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
+- [x] Implement the WebGL2 stencil portal (`APOTHEM + THROAT.sleeve / 2` physical swap vs `±1.20 m` render masks across the `2.4 m` bronze throat) + 4 interior archetypes (`nave` `20 m`, `enfilade` `10.5 m`, `rotunda` `18 m`, `chamber` `5.95 m`) behind the uniform monolithic exterior.
 
 ### Monumental Verticality
 - **Tags:** `#architecture` `#3d` `#visuals`
 - **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
 - **Idea:** Add significantly more verticality (soaring walls, tall light wells / clerestories, towering outdoor structures or vertical scale cues) to give the museum a stronger sense of monumentality and awe.
-- **Code touchpoints:** `src/museum/rooms/nave.ts`, `src/museum/atrium-landmark.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
-- [ ] Build the `24 m` Cathedral Nave light-well + open the Grand Atrium's `+24.25 m` upper viewing loggia (`V` key) overlooking the dense archipelago.
+- **Code touchpoints:** `src/museum/interiors.ts`, `src/museum/atrium-landmark.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
+- [x] Build the `20 m` Cathedral Nave (`nave`) and `18 m` Ocular Rotunda (`rotunda`) interiors + open the Grand Atrium's `+24.25 m` upper viewing loggia (`V` key) overlooking the dense 52-pavilion archipelago.

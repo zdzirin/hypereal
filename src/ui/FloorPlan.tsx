@@ -5,6 +5,7 @@ import { prettyDate } from '../../shared/museum'
 import { DELTA, HUB, type Gate, type Tour } from '../museum/labyrinth'
 import {
   APOTHEM,
+  architecture,
   OCTANT,
   SPAN,
   along,
@@ -109,7 +110,7 @@ export function FloorPlan({ tour, viewpoint, focused, face, cross }: Props) {
     center: { gates },
   } = tour
   const [wide, setWide] = useState(false)
-  const mounted = exhibit.works.map((work, i) => mount(i, work.ratio, gates))
+  const mounted = exhibit.works.map((work, i) => mount(i, work.ratio, gates, architecture(exhibit)))
   const visitor = viewpoint ?? { ...origin(false), field: 1.45 }
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState('')

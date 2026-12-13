@@ -1,13 +1,14 @@
 import { Vector3 as V } from 'three'
 import { Batch } from './atrium-landmark'
-import { APOTHEM, INTERVAL, PORTAL, REVEAL } from './plan'
+import { APOTHEM, INTERVAL, PORTAL, REVEAL, THROAT } from './plan'
 
 export type Detail = 0 | 1 | 2
 
 // A quadrant runs clockwise from the left mitre to the right. Four instances
 // close the roof and quay, choosing a solid or pierced elevation per graph edge.
-export function vessel(detail: Detail, open: boolean) {
-  const g = new Batch()
+export function vessel(detail: Detail, open: boolean, passage?: Batch) {
+  const shell = new Batch()
+  let g = shell
   const close = detail === 0,
     far = detail === 2
   const stone = 0,
@@ -108,10 +109,15 @@ export function vessel(detail: Detail, open: boolean) {
   ring(3.81, 7.93, 3.81, 8.35, stone, 0.76, 1.02)
   g.quad(at(-3.81, 8.35, 3.81), at(3.81, 8.35, 3.81), at(0, 8.35, 0), at(0, 8.35, 0), stone, 1)
   if (!open) return g.build()
+  // Furnished pavilions share this exact lining, landing and bridge between
+  // the two views. Distant instances keep the entire quadrant in one draw.
+  if (passage) g = passage
 
   // The portal projects to the original sightline plane. Keep the entire
   // inscribed circle clear right up to the inner plaster and picking target.
-  const head = 5.28
+  // Set the end faces behind the plaster plane to avoid coplanar lintels.
+  const inner = APOTHEM + 0.018
+  const head = THROAT.height + 0.11
   // Set the full width of the threshold on a projecting landing, with
   // two narrower returns stepping down into the wet course.
   if (!far) {
@@ -137,21 +143,12 @@ export function vessel(detail: Detail, open: boolean) {
     if (far) {
       panel(sign * PORTAL, sign * mouth, 0, head, REVEAL, REVEAL, stone, 0.85)
     } else {
-      box(
-        sign * (mouth - 0.13),
-        head / 2,
-        (APOTHEM + REVEAL) / 2,
-        0.26,
-        head,
-        REVEAL - APOTHEM,
-        stone,
-        0.84,
-      )
-      cheek(PORTAL + 0.05, APOTHEM, REVEAL - 0.12, bronze, 1.05)
+      box(sign * (mouth - 0.13), head / 2, (inner + REVEAL) / 2, 0.26, head, REVEAL - inner, stone, 0.84)
+      cheek(THROAT.halfWidth, APOTHEM, REVEAL - 0.12, bronze, 1.05)
       box(sign * (PORTAL + 0.08), head / 2, REVEAL - 0.11, 0.14, head, 0.085, bronze, 1.58)
       box(sign * (PORTAL + 0.021), head / 2, APOTHEM + 0.17, 0.032, head, 0.056, lamp, 0.87)
       if (close) {
-        for (const depth of [0.26, 1.31, 2.4]) {
+        for (const depth of [0.26, 1.31, THROAT.sleeve]) {
           box(sign * (PORTAL + 0.034), head / 2, APOTHEM + depth, 0.027, head, 0.052, bronze, 0.57)
         }
         box(sign * (mouth - 0.035), head / 2, REVEAL + 0.01, 0.055, head, 0.045, stone, 1.04)
@@ -163,7 +160,7 @@ export function vessel(detail: Detail, open: boolean) {
     panel(-mouth, mouth, head, 6.38, REVEAL, REVEAL, stone, 0.85)
     panel(-PORTAL, PORTAL, 0, head, REVEAL - 0.04, REVEAL - 0.04, recess)
   } else {
-    box(0, 5.83, (REVEAL + APOTHEM) / 2, mouth * 2, 1.1, REVEAL - APOTHEM, stone, 0.9)
+    box(0, 5.83, (REVEAL + inner) / 2, mouth * 2, 1.1, REVEAL - inner, stone, 0.9)
     box(0, head - 0.055, (APOTHEM + REVEAL) / 2, PORTAL * 2 + 0.22, 0.11, 3.02, bronze, 0.58)
     box(0, 5.81, REVEAL + 0.012, 4.79, 0.65, 0.036, bronze, 0.43)
     const face = REVEAL + 0.04
@@ -181,7 +178,7 @@ export function vessel(detail: Detail, open: boolean) {
       for (const y of [5.495, 6.125]) box(0, y, REVEAL + 0.037, 4.79, 0.018, 0.022, bronze, 1.55)
       box(0, 5.155, APOTHEM + 0.6, 4.38, 0.03, 0.042, lamp, 0.96)
     }
-    panel(-PORTAL - 0.1, PORTAL + 0.1, 0, head, APOTHEM + 0.008, APOTHEM + 0.008, recess)
+    panel(-PORTAL - 0.1, PORTAL + 0.1, 0, head, APOTHEM - 0.025, APOTHEM - 0.025, recess)
   }
   // The vertex shader extends the outer end to the rotunda on ceremonial spans.
   const length = INTERVAL / 2 - APOTHEM
@@ -203,5 +200,5 @@ export function vessel(detail: Detail, open: boolean) {
       box(s * 1.274, 0.012, APOTHEM + length / 2, 0.067, 0.05, length, bronze, 0.8)
       box(s * 1.274, 0.04, APOTHEM + length / 2, 0.026, 0.012, length, lamp, 1.12)
     }
-  return g.build()
+  return shell.build()
 }
