@@ -1,4 +1,4 @@
-import type { Artifact, Materials } from '../shared/museum'
+import type { Archetype, Artifact, Materials } from '../shared/museum'
 
 export const OPENING_ARTIFACTS: Record<string, Artifact> = {
   "2026-12-11": {
@@ -301,4 +301,16 @@ export const OPENING_SKIES: Record<string, string> = {
   "2026-12-05": "/art/basin-sky.webp",
   "2026-12-04": "/art/tidehouse-sky.webp",
   "2026-12-03": "/art/festival-sky.webp",
+}
+
+export const OPENING_ARCHETYPES: Record<string, Archetype> = {
+  "2026-12-11": "nave",
+  "2026-12-10": "rotunda",
+  "2026-12-09": "enfilade",
+  "2026-12-08": "chamber",
+  "2026-12-07": "enfilade",
+  "2026-12-06": "nave",
+  "2026-12-05": "rotunda",
+  "2026-12-04": "enfilade",
+  "2026-12-03": "rotunda",
 }

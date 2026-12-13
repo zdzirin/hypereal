@@ -1,8 +1,12 @@
+import { z } from 'zod'
+
 export const TIME_ZONE = 'America/New_York'
 export const WORK_COUNT = 6
 
 export type Surface = 'wall' | 'floor' | 'exterior'
 export type Ceiling = 'drum' | 'radial' | 'lattice' | 'ribs' | 'eclipse'
+export const archetype = z.enum(['nave', 'enfilade', 'rotunda', 'chamber'])
+export type Archetype = z.infer<typeof archetype>
 export type Gate = 1 | -1 | 2 | -2
 
 export type Finish = {
@@ -70,6 +74,7 @@ export type Exhibition = {
   materials?: Materials
   artifact?: Artifact
   sky?: string
+  archetype?: Archetype
 }
 
 export type Visit = { exhibit: Exhibition; index: number }

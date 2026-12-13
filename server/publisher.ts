@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import type { Artifact, Exhibition, Materials, Surface, Work } from '../shared/museum'
+import type { Archetype, Artifact, Exhibition, Materials, Surface, Work } from '../shared/museum'
 import { museumDate } from '../shared/museum'
 import { studiesFor } from '../shared/rooms'
 import { Archive, BudgetReached, RESERVATION, USD_LIMIT, type Lease } from './archive'
@@ -243,12 +243,17 @@ export class Publisher {
     const { day } = lease
     let plan = this.archive.plan(day)
     if (!plan) {
-      const recent = this.archive
-        .catalog(day)
-        .slice(0, 28)
-        .map((e) => e.title)
+      const catalog = this.archive.catalog(day)
+      const recentTitles = catalog.slice(0, 28).map((e) => e.title)
+      const recentMediums = [
+        ...new Set(catalog.slice(0, 12).flatMap((e) => e.works.map((w) => w.medium.trim())).filter(Boolean)),
+      ]
+      const recentArchetypes = catalog
+        .slice(0, 4)
+        .map((e) => e.archetype)
+        .filter((a): a is Archetype => Boolean(a))
       const result = await this.order(lease, 'curation', (artist) =>
-        artist.plan(curatorialBrief(day, recent)),
+        artist.plan(curatorialBrief(day, recentTitles, recentMediums, recentArchetypes)),
       )
       plan = structuredClone(result.value)
       const solo = formatFor(day) === 'cycle'
@@ -269,6 +274,7 @@ export class Publisher {
     if (materials) exhibit.materials = materials
     if (sky) exhibit.sky = sky
     if (artifact) exhibit.artifact = artifact
+    if (plan.architecture?.archetype) exhibit.archetype = plan.architecture.archetype
     return exhibit
   }
 

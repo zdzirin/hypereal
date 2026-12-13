@@ -6,9 +6,16 @@ import { tmpdir } from 'node:os'
 import sharp from 'sharp'
 import { Archive } from '../server/archive'
 import { Publisher, dueDate } from '../server/publisher'
-import { exhibitionPlan, formatFor, referenceIndex } from '../server/curator'
+import {
+  curatorialBrief,
+  exhibitionPlan,
+  formatFor,
+  printBrief,
+  referenceIndex,
+  strictExhibitionPlan,
+} from '../server/curator'
 import { opening } from '../server/opening'
-import { museumDate, validDate } from '../shared/museum'
+import { archetype, museumDate, validDate } from '../shared/museum'
 import { adjacent, studiesFor, roomAddress, studyNumber } from '../shared/rooms'
 import { ENTRANCE, wings } from '../shared/rooms'
 import { axisOf, lateral, limitStep, onAxis, THRESHOLD } from '../src/museum/plan'
@@ -667,4 +674,99 @@ test('Archive.updateExhibition invalidates cached snapshot revision immediately'
   const after = archive.snapshot(date)
   assert.notEqual(after.tag, before.tag)
   assert.ok(after.body.toString().includes('Updated pavilion metadata.'))
+})
+
+test('curatorialBrief bans woodcuts after recent relief prints, rotates archetypes, and preserves Exhibition archetype', () => {
+  const withWoodcut = curatorialBrief(
+    date,
+    ['Prior Show'],
+    ['Gelatin silver print', 'Two-colour woodcut on mulberry paper'],
+    ['nave', 'rotunda', 'enfilade', 'chamber'],
+  )
+  assert.match(withWoodcut, /STRICT MEDIUM BAN/)
+  assert.match(withWoodcut, /Two-colour woodcut on mulberry paper/)
+  assert.match(withWoodcut, /STRICTLY FORBIDDEN/)
+  assert.match(withWoodcut, /Do NOT choose "nave"/)
+  assert.match(withWoodcut, /\[enfilade, rotunda, chamber\]/)
+  assert.match(withWoodcut, /SILENT 3-CANDIDATE SELF-CRITIQUE/)
+
+  const withoutWoodcut = curatorialBrief(date, ['Prior Show'], ['Gelatin silver print', 'Oil on linen'], ['rotunda'])
+  assert.doesNotMatch(withoutWoodcut, /STRICT MEDIUM BAN/)
+  assert.match(withoutWoodcut, /MEDIUM BIAS GUARD/)
+  assert.match(withoutWoodcut, /Do NOT choose "rotunda"/)
+
+  const platePrompt = printBrief(architecturalValue, 0, true)
+  assert.ok(platePrompt.includes(architecturalValue.language))
+  assert.ok(platePrompt.includes(architecturalValue.works[0].medium))
+
+  for (const show of opening) {
+    assert.equal(archetype.safeParse(show.archetype).success, true, `${show.id} missing valid archetype`)
+  }
+  const byWing = wings(opening)
+  for (const wing of [byWing[1], byWing[-1]]) {
+    for (let i = 1; i < wing.length; i++) {
+      assert.notEqual(wing[i].archetype, wing[i - 1].archetype)
+    }
+  }
+
+  assert.throws(() =>
+    strictExhibitionPlan.parse({
+      ...architecturalValue,
+      architecture: { ...architecturalValue.architecture!, sky: 'Low sea fog under pale grey winter clouds over calm dark water.' },
+    }),
+  )
+  const validStrict = strictExhibitionPlan.parse({
+    ...architecturalValue,
+    architecture: {
+      ...architecturalValue.architecture!,
+      archetype: 'nave',
+      sky: 'Low sea fog under pale grey winter clouds over calm dark water.',
+    },
+  })
+  assert.equal(validStrict.architecture.archetype, 'nave')
+})
+
+test('Publisher.publish forwards recent mediums and archetypes to curatorialBrief and persists exhibit.archetype', async (t) => {
+  const archive = create(t)
+  const png = sharp({ create: { width: 512, height: 512, channels: 3, background: '#5a635e' } })
+    .png()
+    .toBuffer()
+  const prompts: string[] = []
+  let nextArchetype: 'nave' | 'rotunda' = 'nave'
+  let nextMedium = 'Woodcut on mulberry paper'
+  const artist = {
+    balance: async () => ({ limit: 100, limit_remaining: 99, limit_reset: null, usage: 1 }),
+    plan: async (prompt: string) => {
+      prompts.push(prompt)
+      return {
+        value: strictExhibitionPlan.parse({
+          ...architecturalValue,
+          works: architecturalValue.works.map((w) => ({ ...w, medium: nextMedium })),
+          architecture: {
+            ...architecturalValue.architecture!,
+            archetype: nextArchetype,
+            sky: 'Pale winter overcast above quiet slate-blue ocean swells and distant sea mist.',
+          },
+        }),
+        cost: 0.01,
+      }
+    },
+    image: async () => ({ bytes: await png, cost: 0.06 }),
+  }
+
+  const publisher = new Publisher(archive, artist)
+  const day1 = await publisher.publish('2027-03-14')
+  assert.equal(day1?.archetype, 'nave')
+  assert.equal(archive.get('2027-03-14')?.archetype, 'nave')
+
+  nextArchetype = 'rotunda'
+  nextMedium = 'Cast bronze and slumped glass relief'
+  const day2 = await publisher.publish(date)
+  assert.equal(day2?.archetype, 'rotunda')
+  assert.equal(archive.get(date)?.archetype, 'rotunda')
+  assert.equal(archive.catalog(date)[0].archetype, 'rotunda')
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1], /STRICT MEDIUM BAN/)
+  assert.match(prompts[1], /Woodcut on mulberry paper/)
+  assert.match(prompts[1], /Do NOT choose "nave"/)
 })

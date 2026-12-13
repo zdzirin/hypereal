@@ -1,5 +1,5 @@
 import type { Exhibition, Work } from '../shared/museum'
-import { OPENING_ARTIFACTS, OPENING_MATERIALS, OPENING_SKIES } from './opening-assets'
+import { OPENING_ARCHETYPES, OPENING_ARTIFACTS, OPENING_MATERIALS, OPENING_SKIES } from './opening-assets'
 import { series } from './series'
 
 type Label = [
@@ -13,6 +13,16 @@ type Label = [
   reverse: string,
 ]
 
+function withOpeningAssets(exhibit: Exhibition): Exhibition {
+  const { id } = exhibit
+  const next: Exhibition = { ...exhibit }
+  if (OPENING_MATERIALS[id]) next.materials = OPENING_MATERIALS[id]
+  if (OPENING_ARTIFACTS[id]) next.artifact = OPENING_ARTIFACTS[id]
+  if (OPENING_SKIES[id]) next.sky = OPENING_SKIES[id]
+  if (OPENING_ARCHETYPES[id]) next.archetype = OPENING_ARCHETYPES[id]
+  return next
+}
+
 function commission(id: string, key: string, title: string, intro: string, labels: Label[]): Exhibition {
   const works = labels.map(([title, artist, year, medium, ratio, alt, label, reverse], i): Work => ({
     title,
@@ -25,11 +35,7 @@ function commission(id: string, key: string, title: string, intro: string, label
     reverse,
     image: `/art/${key}-${i + 1}`,
   }))
-  const exhibit: Exhibition = { id, title, intro, source: 'commission', works }
-  if (OPENING_MATERIALS[id]) exhibit.materials = OPENING_MATERIALS[id]
-  if (OPENING_ARTIFACTS[id]) exhibit.artifact = OPENING_ARTIFACTS[id]
-  if (OPENING_SKIES[id]) exhibit.sky = OPENING_SKIES[id]
-  return exhibit
+  return withOpeningAssets({ id, title, intro, source: 'commission', works })
 }
 
 export const opening: Exhibition[] = [
@@ -509,5 +515,5 @@ export const opening: Exhibition[] = [
       ],
     ],
   ),
-  ...series.map((exhibit) => (OPENING_SKIES[exhibit.id] ? { ...exhibit, sky: OPENING_SKIES[exhibit.id] } : exhibit)),
+  ...series.map((exhibit) => withOpeningAssets(exhibit)),
 ]
