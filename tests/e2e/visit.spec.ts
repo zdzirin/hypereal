@@ -715,13 +715,13 @@ test('walking the north causeway both ways keeps one live canvas, document and m
   await page.keyboard.press('f')
   await continuous()
   // Each wheel event advances the real collision controller by 0.9 m.
-  // Stop just short of the 41.5 m midpoint, then walk across with W.
+  // Stop just short of the 35.5 m midpoint, then walk across with W.
   const steps = async (n: number) =>
     canvas.evaluate((el, n) => {
       for (let i = 0; i < n; i++)
         el.dispatchEvent(new WheelEvent('wheel', { deltaY: -130, cancelable: true }))
     }, n)
-  await steps(73)
+  await steps(67)
   await expect(page).toHaveURL('/?explore=1')
   await page.keyboard.down('w')
   await expect(page.locator('.room-title h1')).toHaveText(title.trim(), { timeout: 12000 })
@@ -762,4 +762,22 @@ test('the directory reaches all wings and the catalogue leaves the stage alive',
       ),
     ).toBe(true)
   }
+})
+
+test('the loggia returns to live Explore by keyboard and by touch', async ({ page }) => {
+  await page.goto('/?explore=1')
+  const canvas = page.locator('canvas.museum-stage')
+  await expect(canvas).toHaveClass(/visible/, { timeout: 18000 })
+  const loggia = button(page, 'Upper loggia')
+  await page.keyboard.press('KeyV')
+  await expect(loggia).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(loggia).toHaveAttribute('aria-pressed', 'false')
+  await loggia.click()
+  await expect(loggia).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('KeyV')
+  await expect(loggia).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('KeyO')
+  await expect(page).toHaveURL('/?explore=1')
+  expect(await canvas.evaluate((el: HTMLCanvasElement) => el.getContext('webgl2')!.getError())).toBe(0)
 })

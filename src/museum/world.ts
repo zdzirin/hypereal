@@ -16,7 +16,19 @@ import { VoidSky, type SkyMode } from './voidSky'
 import { Shore } from './shore'
 import { Chamber } from './chamber'
 import { Rotunda } from './atrium-landmark'
-import { APOTHEM, INTERVAL, OCTANT, span, along, gatePoint, nearest, onAxis, type Pose } from './plan'
+import {
+  APOTHEM,
+  REVEAL,
+  SEA_LEVEL,
+  INTERVAL,
+  OCTANT,
+  span,
+  along,
+  gatePoint,
+  nearest,
+  onAxis,
+  type Pose,
+} from './plan'
 import { floorShader, mistUniforms, skyFragment, skyVertex, trimFragment, trimVertex } from './shaders'
 import { fabricMaterial, prepareFabric } from './silk'
 import { paintedMaterial } from './tides'
@@ -133,6 +145,7 @@ export class World {
   private voidSky = this.own(new VoidSky())
   private skies = new Map<string, { texture: T.Texture; loadedAt?: number }>()
   private floor: Reflector
+  private dry!: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>
   private shore: Shore
   private entry = new T.Group()
   readonly atrium: Rotunda
@@ -155,7 +168,7 @@ export class World {
     this.sky()
     this.atrium = this.own(new Rotunda(this.update))
     this.floor = this.pavement()
-    this.shore = this.own(new Shore(this.scene, this.voidSky.uniforms))
+    this.shore = this.own(new Shore(this.scene, this.voidSky.uniforms, this.stone, this.update))
     this.atrium.root.rotation.y = OCTANT
     this.atrium.root.visible = false
     this.scene.add(this.atrium.root)
@@ -179,18 +192,18 @@ export class World {
   connect(tour: Tour) {
     this.connectSkies(tour)
     this.center = undefined
-    const keep = new Map<string, { tile: Tile; exhibit: Exhibition; exteriorOnly: boolean }>()
+    const keep = new Map<string, { tile: Tile; exhibit: Exhibition }>()
     const mounted = new Set<bigint>()
-    const hang = (tile: Tile, exhibit: Exhibition, exteriorOnly = false) => {
+    const hang = (tile: Tile, exhibit: Exhibition) => {
       const near = tile === tour.center
       if (exhibit === HUB) return
       const id = tile.key ?? exhibit.id
       if (keep.has(id)) return
-      keep.set(id, { tile, exhibit, exteriorOnly })
+      keep.set(id, { tile, exhibit })
       mounted.add(tile.rank)
       let chamber = this.chambers.get(id)
       // After midnight a new exhibition can take the position next door.
-      if (chamber && !chamber.matches(tile.gates, exhibit.materials, exteriorOnly)) {
+      if (chamber && !chamber.matches(tile.gates, exhibit.materials)) {
         this.scene.remove(chamber.scene)
         chamber.dispose()
         chamber = undefined
@@ -206,7 +219,6 @@ export class World {
           update: this.update,
           lowRes: !near,
           compact: this.compact,
-          exteriorOnly,
           after: near ? undefined : this.center?.ready,
         })
         this.chambers.set(id, chamber)
@@ -219,21 +231,14 @@ export class World {
         chamber.approach()
       }
     }
-    hang(tour.center, tour.exhibit, false)
+    hang(tour.center, tour.exhibit)
     for (const gate of tour.center.gates) {
       const room = tour.neighbours[gate]
-      if (room) hang(atGate(tour, gate)!, room, false)
+      if (room) hang(atGate(tour, gate)!, room)
     }
     // Keep the four real entrances resident across the long rebase.
     if (tour.window.u || tour.window.v)
       for (const tile of tour.tiles) if (tile.hubGate && tile.exhibit) hang(tile, tile.exhibit)
-    // Mount lightweight textured exterior shells for diagonal / surrounding exhibits
-    // so kitty-corner pavilions across the water display their real materials.
-    for (const tile of tour.tiles) {
-      if (tile.exhibit?.materials?.exterior && !mounted.has(tile.rank)) {
-        hang(tile, tile.exhibit, true)
-      }
-    }
     for (const [id, old] of this.chambers) {
       if (keep.has(id)) continue
       this.scene.remove(old.scene)
@@ -244,10 +249,9 @@ export class World {
     const uniforms = this.pavementMaterial.uniforms
     uniforms.gridOrigin.value.set(tour.window.u, tour.window.v)
     this.shore.update(tour, uniforms.passages.value, mounted)
-    for (const id of this.floors.keys()) if (keep.get(id)?.exteriorOnly) this.floors.delete(id)
     uniforms.floorLayers.value.fill(0)
-    for (const { tile, exhibit, exteriorOnly } of keep.values()) {
-      if (!exteriorOnly) this.furnishFloor(tile, exhibit, tour)
+    for (const { tile, exhibit } of keep.values()) {
+      this.furnishFloor(tile, exhibit, tour)
     }
     this.syncFloorShader()
     this.connectInstallations(tour)
@@ -301,10 +305,16 @@ export class World {
     }
   }
 
-  setPose(pose: Pose, tour: Tour) {
-    const u = this.voidSky.uniforms
+  setPose(pose: Pose, tour: Tour, camera: T.PerspectiveCamera) {
+    this.shore.draw(camera)
+    // One reflection pass. Follow the dry mirror indoors, easing down to
+    // the actual sea plane as the visitor passes through the bronze lining.
     const gate = nearest(pose)
     const distance = along(gate, pose)
+    const outside = tour.center === tour.hub ? 1 : T.MathUtils.smoothstep(distance, APOTHEM, REVEAL)
+    this.floor.position.y = T.MathUtils.lerp(-0.002, SEA_LEVEL, outside)
+    this.dry.position.z = -0.002 - this.floor.position.y
+    const u = this.voidSky.uniforms
     const { start, end } = span(tour, gate)
     const neighbour = distance > start ? tour.neighbours[gate] : undefined
     const reverse = neighbour && tour.exhibit.id > neighbour.id
@@ -320,7 +330,7 @@ export class World {
     const forward = gatePoint(reverse ? OPPOSITE[gate] : gate, 1)
     u.bridgeDir.value.set(forward.x, forward.z)
     const p = (distance - start) / (end - start)
-    // Round at shader precision to remove diagonal projection error at 16 m.
+    // Round at shader precision to remove diagonal projection error at the midpoint.
     u.bridgeMix.value = Math.fround(T.MathUtils.clamp(reverse ? 1 - p : p, 0, 1))
   }
 
@@ -429,7 +439,7 @@ export class World {
 
   private pavement() {
     const size = window.innerWidth < 750 ? 448 : 768
-    const g = this.own(new T.PlaneGeometry(320, 320))
+    const g = this.own(new T.PlaneGeometry(580, 580))
     const floor = this.own(
       new Reflector(g, {
         shader: floorShader,
@@ -467,16 +477,23 @@ export class World {
     u.radius.value = APOTHEM
     u.interval.value = INTERVAL
     floor.rotation.x = -Math.PI / 2
-    floor.position.y = -0.002
-    this.fixed.push(floor)
-    floor.userData.hit = { floor: true }
+    floor.position.y = SEA_LEVEL
+    const ocean = floor.material as T.ShaderMaterial
+    ocean.defines.OCEAN = 1
+    // As a child the pavement is hidden automatically during the mirror pass.
+    const dry = this.own(new T.ShaderMaterial({ ...floorShader, uniforms: u }))
+    this.dry = new T.Mesh(g, dry)
+    this.dry.position.z = -0.002 - SEA_LEVEL
+    this.dry.userData.hit = { floor: true }
+    floor.add(this.dry)
+    this.fixed.push(this.dry)
     this.scene.add(floor)
     return floor
   }
 
   // Keep legacy rooms on the procedural shader without allocating array storage.
   private syncFloorShader() {
-    const material = this.pavementMaterial
+    const material = this.dry.material
     const enabled = material.uniforms.floorLayers.value.some((layer: number) => layer > 0)
     if (enabled === !!material.defines.CUSTOM_FLOORS) return
     if (enabled) material.defines.CUSTOM_FLOORS = 1

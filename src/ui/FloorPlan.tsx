@@ -42,7 +42,16 @@ const line = (r: number) => {
 function Pavilion({ gates }: { gates: Gate[] }) {
   return (
     <g>
-      <path d={line(radius + 4)} strokeWidth=".65" opacity=".45" fill="var(--paper)" />
+      <rect
+        x="-62"
+        y="-62"
+        width="124"
+        height="124"
+        rx="1"
+        strokeWidth=".65"
+        opacity=".45"
+        fill="var(--paper)"
+      />
       <path d={line(radius)} fill="none" />
       <circle r={2.35 * unit} strokeWidth={0.55} fill="none" opacity=".61" />
       <circle r={3.65 * unit} strokeWidth={0.65} strokeDasharray="1.2 2.1" fill="none" opacity=".67" />
@@ -50,7 +59,7 @@ function Pavilion({ gates }: { gates: Gate[] }) {
         <g key={gate} transform={'rotate(' + angleFor(gate) + ')'}>
           <rect x={radius} y={-half} width={3.15 * unit} height={half * 2} fill="var(--paper)" />
           <path d={'M' + (radius - 2) + ' -10h29v20h-29'} stroke="none" fill="var(--paper)" />
-          {[0, 1, 2, 3].map((n) => (
+          {[0, 3].map((n) => (
             <path key={n} d={'M' + (radius + 1.05 * n * unit) + ' -23v13m0 20v13'} />
           ))}
           <path d={'M' + radius + ' -10h25m0 20h-25'} strokeWidth={1.6} />
@@ -84,7 +93,7 @@ function Atlas({ tour, scale }: { tour: Tour; scale: number }) {
           {exhibit === HUB ? (
             <circle r="28" fill="var(--paper)" />
           ) : (
-            <path d={line(15)} fill="var(--paper)" />
+            <rect x="-15" y="-15" width="30" height="30" rx="1" fill="var(--paper)" />
           )}
           <circle r="9" strokeWidth=".7" fill="none" />
           {rank === tour.center.rank && <circle r="5" fill="var(--gold)" />}

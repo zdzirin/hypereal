@@ -268,7 +268,7 @@ export function studiesFor(id: string): Exhibition {
 
 export function getExhibition(catalog: Exhibition[], id?: string) {
   if (!id) return catalog[0]
-  return /^r(0|[1-9]\d*)$/.test(id) ? studiesFor(id) : catalog.find((entry) => entry.id === id)
+  return /^r[NEW]?(0|[1-9]\d*)$/.test(id) ? studiesFor(id) : catalog.find((entry) => entry.id === id)
 }
 
 export const ENTRANCE = '2026-12-11'
@@ -286,11 +286,21 @@ export function wings(catalog: Exhibition[]) {
   }
 }
 
+// Numbered studies beyond the commissioned rooms have their own namespaces.
+// The original unbounded r0, r1, ... path and picture addresses never move.
+export const studyPrefix = { 1: 'rE', '-1': 'rW', '-2': 'rN', 2: 'r' } as const
+export function studyWing(id: string) {
+  return id[1] === 'E' ? 1 : id[1] === 'W' ? -1 : id[1] === 'N' ? -2 : 2
+}
+
 // Follow the given order through the archive and on into numbered rooms.
 export function adjacent(catalog: Exhibition[], id: string, direction: -1 | 1): Exhibition | undefined {
   if (id.startsWith('r')) {
-    const n = BigInt(id.slice(1)) + BigInt(direction)
-    return n < 0n ? catalog.at(-1) : studiesFor('r' + n)
+    const wing = studyWing(id)
+    const prefix = wing === 2 ? 'r' : id.slice(0, 2)
+    const n = BigInt(id.slice(prefix.length)) + BigInt(direction)
+    if (n < 0n) return wing === 2 ? catalog.at(-1) : wings(catalog)[wing].at(-1)
+    return studiesFor(prefix + n)
   }
   const index = catalog.findIndex((entry) => entry.id === id) + direction
   return index === catalog.length ? studiesFor('r0') : catalog[index]

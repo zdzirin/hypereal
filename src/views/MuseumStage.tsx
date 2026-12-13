@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { getExhibition, ENTRANCE } from '../../shared/rooms'
-import { HUB, explore, type Tour, type Gate } from '../museum/labyrinth'
+import { HUB, atGate, explore, type Tour, type Gate } from '../museum/labyrinth'
 import type { Guide, Visitor } from '../museum/visitor'
 import { useMuseum } from '../state'
 
@@ -88,7 +88,7 @@ export function MuseumStage({ children }: { children: ReactNode }) {
       if (next === HUB) navigate('/?explore=1' + (sky ? '&' + sky : ''))
       else
         navigate('/museum/' + next.id + (skyMode === 'light' ? '?sky=light' : ''), {
-          state: { north: home && side === -2 },
+          state: { north: !!tour && atGate(tour, side)?.key === 'north:' + ENTRANCE },
         })
     }
     if (!visible || !tour) {
@@ -114,6 +114,7 @@ export function MuseumStage({ children }: { children: ReactNode }) {
             gate: (side) => cross.current(side),
             prompt: (index) => controls.current.prompt?.(index),
             moved: () => controls.current.moved?.(),
+            vista: (active) => controls.current.vista?.(active),
             inspect: (index) => controls.current.inspect?.(index),
             hover: (target) => controls.current.hover?.(target),
             focus: (index) => controls.current.focus?.(index),
@@ -157,7 +158,7 @@ export function MuseumStage({ children }: { children: ReactNode }) {
         aria-hidden={title || !visible}
         aria-label={
           home
-            ? 'Grand Atrium. WASD to walk, drag to look, O to view the oculus, Escape to return.'
+            ? 'Grand Atrium. WASD to walk, drag to look, O to view the oculus, V for the upper loggia, Escape to return.'
             : '3D museum. Drag to look around, tap the floor to walk or use W A S D. Press 1 to 6 to face a work.'
         }
       />

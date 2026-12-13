@@ -131,7 +131,7 @@
 .portal-link {
   position: absolute;
   left: var(--axis);
-  top: 21%;
+  top: 61%;
   transform: translate(-50%, -50%);
   width: max(64px, 10svh);
   aspect-ratio: 1;
@@ -295,6 +295,7 @@
 .title-return svg {
   width: 21px;
 }
+.atrium-view,
 .atrium-mouse {
   display: flex;
   align-items: center;
@@ -302,9 +303,11 @@
   padding: 0 6px 0 10px;
   min-height: 42px;
 }
+.atrium-view[aria-pressed='true'],
 .atrium-mouse[aria-pressed='true'] {
   color: #efce97;
 }
+.atrium-view kbd,
 .atrium-mouse kbd {
   border: 1px solid #ffffff73;
   border-radius: 4px;
@@ -418,7 +421,7 @@
     white-space: nowrap;
   }
   .portal-link {
-    top: 37%;
+    top: 59%;
   }
 }
 @media (max-width: 650px), (max-height: 540px) {
@@ -452,8 +455,24 @@
   .wander-link svg {
     width: 41px;
   }
+  .atrium-view kbd,
   .atrium-mouse kbd {
     display: none;
+  }
+}
+@media (max-width: 510px) {
+  .atrium-mouse span {
+    display: none;
+  }
+  .atrium-tools > div {
+    gap: 0;
+    padding: 0 3px;
+  }
+  .atrium-view,
+  .atrium-mouse {
+    justify-content: center;
+    min-width: 38px;
+    padding: 0;
   }
 }
 @media (max-width: 370px) {
@@ -477,9 +496,7 @@
   .daily-link .eyebrow {
     font-size: 8px;
   }
-  .atrium-mouse svg {
-    display: none;
-  }
+
   .atrium-tools > * {
     gap: 2px;
     font-size: 13px;

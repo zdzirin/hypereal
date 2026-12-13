@@ -21,11 +21,11 @@ export const portals = [-2, 1, -1, 2] as const
 export function hero(aspect: number, parallax: T.Vector2) {
   const portrait = aspect < 0.92
   return {
-    ...onAxis(parallax.x * 0.17, 21.5),
-    height: 21.5,
+    ...onAxis(parallax.x * 0.17, 24.3),
+    height: 14.5,
     yaw: heading(-2) + parallax.x * 0.009,
-    pitch: (portrait ? -0.67 : -0.755) + parallax.y * 0.009,
-    fov: clamp((2 * Math.atan((portrait ? 0.75 : 1.2) / aspect) * 180) / PI, 80, 125),
+    pitch: (portrait ? 0.15 : 0.23) + parallax.y * 0.009,
+    fov: clamp((2 * Math.atan((portrait ? 0.75 : 1.2) / aspect) * 180) / PI, 124, 129),
     shift: portrait ? 0 : 0.18,
   }
 }

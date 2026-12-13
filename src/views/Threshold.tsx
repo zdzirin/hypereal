@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useStage } from './MuseumStage'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUpRight, Move3d, Mouse } from 'lucide-react'
+import { ArrowUpRight, Move3d, Mouse, Telescope, Eclipse } from 'lucide-react'
 import { useMuseum } from '../state'
 import { Art } from '../ui/Art'
 import { LightSwitch, LongArrow, SoundSwitch } from '../ui/Chrome'
@@ -33,6 +33,7 @@ export function Threshold() {
   const location = useLocation()
   const [crossing, setCrossing] = useState(false)
   const live = !failed && new URLSearchParams(location.search).get('explore') === '1'
+  const [vista, setVista] = useState(false)
   const [moved, setMoved] = useState(false)
   const [prompt, setPrompt] = useState(-1)
   const pill = useRef<HTMLDivElement>(null)
@@ -76,7 +77,7 @@ export function Threshold() {
     else if (ready) visitor.current?.enter()
   }, [crossing, failed, ready, current.id, navigate, visitor])
   useLayoutEffect(() => {
-    controls.current = { prompt: updatePrompt, moved: () => setMoved(true) }
+    controls.current = { vista: setVista, prompt: updatePrompt, moved: () => setMoved(true) }
     return () => {
       controls.current = {}
     }
@@ -90,7 +91,9 @@ export function Threshold() {
     if (!live || crossing) return
     const key = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.key === 'Escape' && !visitor.current?.consumeMouseEscape()) showTitle()
+      if (e.key === 'Escape' && !visitor.current?.descend() && !visitor.current?.consumeMouseEscape())
+        showTitle()
+      if (e.code === 'KeyV') visitor.current?.vista()
       if (e.code === 'KeyO') visitor.current?.contemplate()
       if (e.code === 'KeyF') visitor.current?.setMouseMode(!locked)
       if (e.code === 'KeyL') toggleSky()
@@ -198,12 +201,31 @@ export function Threshold() {
             </button>
             <div>
               <button
+                className="atrium-view"
+                aria-label="Upper loggia"
+                aria-pressed={vista}
+                title="Upper loggia (V)"
+                onClick={() => visitor.current?.vista()}
+              >
+                <Telescope size={17} />
+                <kbd>V</kbd>
+              </button>
+              <button
+                className="atrium-view"
+                aria-label="View oculus"
+                title="View oculus (O)"
+                onClick={() => visitor.current?.contemplate()}
+              >
+                <Eclipse size={17} />
+                <kbd>O</kbd>
+              </button>
+              <button
                 className="atrium-mouse"
                 aria-label="Mouse mode"
                 aria-pressed={locked}
                 onClick={() => visitor.current?.setMouseMode(!locked)}
               >
-                <Mouse size={17} /> Mouse mode <kbd>F</kbd>
+                <Mouse size={17} /> <span>Mouse mode</span> <kbd>F</kbd>
               </button>
               <LightSwitch mode={skyMode} onToggle={toggleSky} />
               <SoundSwitch compact />
@@ -236,7 +258,11 @@ export function Threshold() {
               onPointerLeave={() => updatePrompt(target.current)}
               onBlur={() => updatePrompt(target.current)}
             >
-              {prompt === destinations.length ? (
+              {vista ? (
+                <button onClick={() => visitor.current?.descend()}>
+                  Return to atrium <kbd>V</kbd>
+                </button>
+              ) : prompt === destinations.length ? (
                 <button onClick={() => visitor.current?.contemplate()}>
                   Look up through the oculus <kbd>O</kbd>
                 </button>
@@ -250,7 +276,8 @@ export function Threshold() {
             </div>
             <p className={moved ? 'dismissed' : ''}>
               <span>
-                WASD move · O oculus · {locked ? 'Esc release mouse' : 'Drag or F look · Esc title'}
+                WASD move · V vista · O oculus ·{' '}
+                {locked ? 'Esc release mouse' : 'Drag or F look · Esc title'}
               </span>
               <span>Drag to look · Tap to walk · Tap outer rim to look up</span>
             </p>

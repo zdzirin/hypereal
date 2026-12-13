@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { plaza } from './atrium-materials'
 import { WIDTH, WINDOW } from './labyrinth'
-import { CROSS_HALF, HUB_RADIUS, INTERVAL, REVEAL, VOID_RADIUS } from './plan'
+import { CROSS_HALF, HUB_RADIUS, INTERVAL, SEA_LEVEL, REVEAL, VOID_RADIUS } from './plan'
 
 // Work in display colours for the hand-graded materials, then return to linear light
 // before the renderer writes to either the reflection buffer or the screen.
@@ -27,7 +27,7 @@ export const surfaceVertex = /* glsl */ `
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`
 
-// Ignore camera translation, including the 32 m rebase and the reflected eye.
+// Ignore camera translation, including the bridge rebase and the reflected eye.
 // Draw at the far plane so every opaque surface occludes the projection.
 export const skyVertex = /* glsl */ `
   varying vec3 eyeRay;
@@ -95,7 +95,7 @@ export function mistUniforms(sky?: Partial<MistUniforms>) {
 export const horizonFog = /* glsl */ `
   const float horizonTau = 6.2831853;
   float mistFactor(float d) {
-    return 1. - exp(-max(0., d - 34.) * .018);
+    return 1. - exp(-max(0., d - 42.) * .009) * (1.-smoothstep(177.,228.,d));
   }
   vec3 horizonMist(vec3 dir) {
     vec2 xz = dir.xz;
@@ -345,7 +345,6 @@ export const wallFragment = /* glsl */ `
   uniform float gate;
   uniform float h;
   uniform float w;
-  uniform float depth;
   uniform vec4 frame;
   uniform vec3 tint;
   uniform float finish;
@@ -356,14 +355,6 @@ export const wallFragment = /* glsl */ `
   uniform float wallRepeat;
   uniform float wallStrength;
   uniform bool hasWall;
-  uniform sampler2D extMap;
-  uniform sampler2D extNormal;
-  uniform float extRepeat;
-  uniform float extStrength;
-  uniform vec3 extTint;
-  uniform bool hasExtTint;
-  uniform bool hasExt;
-
   // Preserve the hand-graded light at a flat texel while letting grazing light catch relief.
   float relief(vec3 n, vec3 base, vec3 L) {
     return clamp(1. + 0.92 * (dot(n, L) - dot(base, L)), 0.62, 1.38);
@@ -386,21 +377,19 @@ export const wallFragment = /* glsl */ `
     float grain=texture2D(stone,uv).r;
     float grit=texture2D(stone,uv*3.1).r;
     float albedo=.96 + (grain-.69)*.88 + (grit-.65)*.24;
-    bool exterior=(!gl_FrontFacing && gate<.5) || depth>3.;
-    bool mapped=exterior ? hasExt : hasWall;
+    bool mapped=hasWall;
     vec3 N=normalize(wallN);
     if(!gl_FrontFacing) N=-N;
     vec3 toCam=cameraPosition-world;
     float camDist=length(toCam);
     vec3 V=toCam/max(.001,camDist);
-    float detailFade=exterior ? smoothstep(105.,32.,camDist) : 1.;
     vec3 n=N;
     vec3 colour=vec3(0.);
     if(mapped){
-      vec2 st=p/max(.001,exterior ? extRepeat : wallRepeat)+offset;
-      colour=exterior ? texture2D(extMap,st).rgb : texture2D(wallMap,st).rgb;
-      vec3 bump=(exterior ? texture2D(extNormal,st).rgb : texture2D(wallNormal,st).rgb)*2.-1.;
-      bump.xy*=(exterior ? extStrength : wallStrength) * 1.45 * detailFade;
+      vec2 st=p/max(.001,wallRepeat)+offset;
+      colour=texture2D(wallMap,st).rgb;
+      vec3 bump=(texture2D(wallNormal,st).rgb)*2.-1.;
+      bump.xy*=wallStrength * 1.45;
       n=normalize(wallT*bump.x+vec3(0.,bump.y,0.)+N*max(.001,bump.z));
       albedo=1.;
     }
@@ -412,7 +401,7 @@ export const wallFragment = /* glsl */ `
     float diffuse=1.;
     float grazing=1.;
     float spec=0.;
-    if(mapped && !exterior){
+    if(mapped){
       cool=colour;
       vec3 trackL=normalize(N*1.15-wallT*x*0.7+vec3(0.,max(0.6,h-y),0.));
       vec3 rakeL=normalize(N*0.26+vec3(0.,1.,0.));
@@ -426,36 +415,8 @@ export const wallFragment = /* glsl */ `
     vec3 result=cool*(.84*mix(1.,diffuse,.72)+.22*wash);
     result+=mix(vec3(.05,.045,.035),vec3(.14,.131,.121),day)*pow(y/h,1.9)*grazing;
     result+=gold*rim*mix(.31,.165,day);
-    if(mapped && !exterior) result+=gold*spec;
-    if(exterior) {
-      vec3 facade=hasExtTint ? extTint : mix(vec3(.203,.19,.174),vec3(.692,.663,.614),day);
-      vec2 facadeUV=vec2(x/w,y/h);
-      // A pale, weathered concrete casing. The fluted wings stand behind the gate.
-      float salt=texture2D(stone,facadeUV*vec2(1.25,.53)+offset+vec2(.3,.73)).r;
-      float stripe=cos(x*26.8);
-      float fins=smoothstep(-.94,.92,stripe)*.14;
-      float openSky=.72+.29*smoothstep(0.,h,y);
-      float wet=1.-.51*exp(-y*3.4);
-      if(hasExt){
-        vec3 sunL=normalize(vec3(.94,.52,.31));
-        vec3 skyL=normalize(N*.35+vec3(0.,1.,0.));
-        openSky*=relief(n,N,sunL)*mix(1.,relief(n,N,skyL),.45);
-        result=colour*openSky;
-        result+=gold*sheen(n,V,sunL,26.)*.09*detailFade;
-        fins=.07;
-      }else result=facade*(openSky+(salt-.56)*(hasExtTint ? .25 : .6));
-      if(gate<.5){
-        result*=.69+fins+.18*smoothstep(-2.7,1.33,x);
-        result*=.77+.23*smoothstep(-.5,1.4,side);
-      }else{
-        float arch=length(p-vec2(0.,2.18))-2.52;
-        result+=gold*.16*exp(-arch*4.);
-        result+=gold*.13*smoothstep(1.92,3.6,x);
-        result+=gold*.064*gaussian(vec2(x*.51,(y-5.34)*2.15));
-      }
-      result*=wet;
-      ao=1.;
-    } else if(gate<.5){
+    if(mapped) result+=gold*spec;
+    if(gate<.5){
       // Two diffused ellipses model the cross-lit picture plane.
       float breadth = 1.92 + max(0.,4.3-y)*.32;
       float cone = 1.-smoothstep(.68*breadth,1.2*breadth,abs(x));
@@ -509,9 +470,8 @@ export const wallFragment = /* glsl */ `
       result *= 1.-.09*shadow(c,bounds,.45);
     } else {
       float dist=length(p-vec2(0.,2.18))-2.52;
-      result += gold*(.13+.10*day)*exp(-max(0.,dist)*.94)*(1.-min(.8,depth*.12));
+      result += gold*(.13+.10*day)*exp(-max(0.,dist)*.94);
       result *= 1.-.39*exp(-max(0.,dist)*24.);
-      result *= mix(1.,.71,step(.5,depth));
     }
     // Narrow vertical casting joints and form ties.
     vec2 joint=abs(fract((p+vec2(w*.16667,0.))/vec2(w/3.,h*.5)+.5)-.5)*vec2(w/3.,h*.5);
@@ -519,47 +479,22 @@ export const wallFragment = /* glsl */ `
     float seam=1.-smoothstep(.0002,.004+aa,min(joint.x,joint.y));
     vec2 ties=abs(fract(p/vec2(w/3.,h*.5)+.5)-.5)*vec2(w/3.,h*.5);
     float hole=length(ties-vec2(w/6.-.20,h*.25-.24));
-    if(!mapped && (exterior||finish<.5)) result *= 1.-.085*seam-.32*(1.-smoothstep(.012,.017+aa,hole));
+    if(!mapped && finish<.5) result *= 1.-.085*seam-.32*(1.-smoothstep(.012,.017+aa,hole));
     // Raking light from the portal. It falls on one edge of each neighbouring wall.
     vec2 sun=vec2(world.x-world.z,world.x+world.z)*.7071;
-    sun=mod(sun+16.,32.)-16.;
+    sun=mod(sun+${INTERVAL / 2}.,${INTERVAL}.)-${INTERVAL / 2}.;
     float beam = abs(sun.y+.39*sun.x-1.04)-(.5+max(.0,sun.x)*.05);
     float strength = (.11+.15*day)*smoothstep(1.,5.75,sun.x);
-    if(!exterior && hasWall) strength*=relief(n,N,normalize(vec3(.43,.38,-.92)));
-    if(!exterior)result+=vec3(1.,.89,.68)*strength*(1.-smoothstep(-.04,.12,beam-.44*y))*(1.-smoothstep(2.8,5.5,y));
+    if(hasWall) strength*=relief(n,N,normalize(vec3(.43,.38,-.92)));
+    result+=vec3(1.,.89,.68)*strength*(1.-smoothstep(-.04,.12,beam-.44*y))*(1.-smoothstep(2.8,5.5,y));
     result *= ao*albedo;
+    // The gallery side stays plaster. Outside, the rear face of the same
+    // aperture sits in bronze shadow with a warm reflected edge.
+    if(gate>.5 && !gl_FrontFacing) {
+      float margin=max(0.,length(p-vec2(0.,2.18))-2.52);
+      result=vec3(.115,.073,.05)*albedo+vec3(.46,.249,.093)*exp(-margin*4.);
+    }
     result+=fleck(gl_FragCoord.xy)*.021;
-    if(exterior && hasMist > .5){
-      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
-    }
-    result=gradeHighlight(result);
-    ${output}
-  }`
-
-export const portalFragment = /* glsl */ `
-  varying vec2 tex;
-  varying vec3 local;
-  varying vec3 world;
-  uniform sampler2D stone;
-  uniform float day;
-  uniform float depth;
-  ${noise}
-  ${grading}
-  ${horizonUniforms}
-  uniform float hasMist;
-  ${horizonFog}
-  void main(){
-    float grain=texture2D(stone,vec2(tex.x*3.,tex.y*.24)).r;
-    float bounce=pow(abs(local.x)*.394,2.0);
-    float gleam=gaussian(vec2(local.x-.38,(world.y-.8)*.76));
-    vec3 deep=mix(vec3(.12,.095,.068),vec3(.30,.245,.17),day);
-    vec3 result=mix(deep,vec3(1.,.86,.65),.03+(.5+.08*day)*bounce+.23*gleam);
-    result*=.69+.46*tex.y+.1*depth;
-    result*=.92+(grain-.55)*1.3;
-    result+=fleck(gl_FragCoord.xy)*.026;
-    if(hasMist > .5){
-      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
-    }
     result=gradeHighlight(result);
     ${output}
   }`
@@ -692,7 +627,10 @@ export const floorShader = {
     void main(){
       reflection=textureMatrix*vec4(position,1.);
       world=(modelMatrix*vec4(position,1.)).xyz;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      #ifdef OCEAN
+      world.y=${SEA_LEVEL};
+      #endif
+      gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
     }`,
   fragmentShader: /* glsl */ `
     varying vec4 reflection;
@@ -749,6 +687,7 @@ export const floorShader = {
       float reach=max(span.x,span.y);
       float side=min(span.x,span.y);
       float r=length(local);
+      #ifndef OCEAN
       if(r<${VOID_RADIUS} && side>${CROSS_HALF}) discard;
       bool causeway=side<=1.305 && reach<=${2 * INTERVAL - REVEAL};
       if(r<=${HUB_RADIUS} || causeway){
@@ -763,6 +702,9 @@ export const floorShader = {
         ${output}
         return;
       }
+      #else
+      if(r<${HUB_RADIUS}) discard;
+      #endif
       vec2 wave=diagonal/interval;
       vec2 tile=floor(wave+.5);
       vec2 grid=tile-gridOrigin;
@@ -778,8 +720,11 @@ export const floorShader = {
       vec3 V=normalize(cameraPosition-world);
       float view=abs(V.y);
       vec2 uv=reflection.xy/reflection.w;
+      #ifndef OCEAN
       bool sea=!building || (edge<0. && (arm<.5 || abs(diagonal.y)>1.305 || abs(diagonal.x)<radius-.001));
-      if(sea){
+      if(sea) discard;
+      #else
+        edge=9.6-max(abs(cell.x),abs(cell.y));
         float d=length(cameraPosition.xz-world.xz);
         float bridge=arm<.5?3.:max(0.,abs(diagonal.y)-1.305);
         float shade=building?min(bridge,abs(edge)):3.;
@@ -807,13 +752,13 @@ export const floorShader = {
         water*=.65+.35*smoothstep(0.,1.2,shade);
         float foam=1.-smoothstep(.015,.065,abs(shade-.078-.035*wash));
         water+=vec3(.68,.82,.8)*(.055*lap+.12*foam*contact*(.65+.35*wash));
-        float farMist=mix(mistFactor(d),1.,smoothstep(96.,134.,d));
+        float farMist=mix(mistFactor(d),1.,smoothstep(170.,228.,d));
         water=mix(water,horizonMist(world-cameraPosition),farMist);
         water=gradeHighlight(water);
         gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
         #include <colorspace_fragment>
-        return;
-      }
+      #endif
+      #ifndef OCEAN
       vec2 grain=texture2D(slate,p*.29).rg;
       float marks=texture2D(stone,p*.33).r;
       float n=texture2D(slate,p*.027).g;
@@ -911,7 +856,9 @@ export const floorShader = {
       #endif
       result=mix(result,brass,.55*(1.-smoothstep(.001,.006+fwidth(line),line)));
       result=gradeHighlight(result);
+      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
       ${output}
+      #endif
     }`,
 }
 

@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, InstancedMesh, Ray, Vector3 } from 'three'
 import { opening } from '../server/opening'
-import { studiesFor } from '../shared/rooms'
+import { studiesFor, getExhibition } from '../shared/rooms'
 import {
   HUB,
+  atGate,
   WIDTH,
   siteIndex,
   GATES,
@@ -17,6 +18,9 @@ import {
   rankAt,
 } from '../src/museum/labyrinth'
 import {
+  CAUSEWAY,
+  HUB_RADIUS,
+  REVEAL,
   CROSS_HALF,
   VOID_RADIUS,
   onAxis,
@@ -35,6 +39,7 @@ import {
 } from '../src/museum/plan'
 import { atriumHit, atriumStep, local, pathTo, walkable } from '../src/museum/atrium'
 import { directory, tree, wellRadius } from '../src/museum/atrium-landmark'
+import { vessel } from '../src/museum/vessel'
 import { Shore } from '../src/museum/shore'
 
 test('the winding path is continuous, every turn reversible and all six frames have walls', () => {
@@ -157,11 +162,16 @@ test('all four causeways are reversible across midnight with identical physical 
       assert.equal(room.hub!.v, 2 * DELTA[back][1])
       const a = span(hub, gate),
         b = span(room, back)
-      assert.deepEqual(a, { length: 64, start: 29.5, end: 53.5, middle: 41.5 })
-      assert.equal(b.middle, 22.5)
+      assert.deepEqual(a, {
+        length: 2 * INTERVAL,
+        start: HUB_RADIUS,
+        end: 2 * INTERVAL - REVEAL,
+        middle: HUB_RADIUS + CAUSEWAY / 2,
+      })
+      assert.equal(b.middle, a.length - a.middle)
       for (let i = 0; i <= 24; i++) {
-        const d = a.start + i
-        assert.ok(Math.abs((d - a.start) / 24 - (1 - (64 - d - b.start) / 24)) < 1e-8)
+        const d = a.start + (i * CAUSEWAY) / 24
+        assert.ok(Math.abs((d - a.start) / CAUSEWAY - (1 - (a.length - d - b.start) / CAUSEWAY)) < 1e-8)
       }
     }
   }
@@ -235,7 +245,7 @@ test('distant buildings fit the GPU buffers even at four-way crossings', () => {
 test('a sightline can reach the door at the far end of an open bridge', () => {
   for (const gate of GATES) {
     const ray = { ...gatePoint(gate, 1), y: 0 }
-    for (const distance of [0, 5, 8, 12, 15.8]) {
+    for (const distance of [0, 5, 8, 12, INTERVAL / 2 - 0.2]) {
       const start = gatePoint(gate, distance)
       assert.equal(sightline(start, ray, GATES), gate)
       assert.equal(sightline(start, ray, [OPPOSITE[gate]]), undefined)
@@ -258,4 +268,69 @@ test('all approaches to a series settle on the opening work', () => {
         if (along(gate, a) < -7.35) assert.ok(Math.hypot(a.x, a.z) + along(gate, a) < 1e-6)
       }
     }
+})
+
+test('every visible vessel is reachable from the hub and opens onto the same graph when entered', () => {
+  for (const catalog of [opening, [studiesFor('2027-01-06'), ...opening]]) {
+    const hub = explore(HUB, catalog)
+    const sites = [...hub.tiles, ...hub.horizon]
+    assert.equal(hub.tiles.length - 1, 52)
+    assert.equal(new Set(sites.map((t) => t.key)).size, sites.length)
+    const byPosition = new Map(sites.map((t) => [t.u + ',' + t.v, t]))
+    const visited = new Set([hub.center])
+    for (const tile of visited) {
+      const room = tile.exhibit ?? getExhibition(catalog, tile.key)!
+      assert.ok(room)
+      const tour = explore(room, catalog, tile.key?.startsWith('north:'))
+      assert.equal(tour.center.rank, tile.rank)
+      assert.deepEqual(tour.center.gates, tile.gates)
+      if (tile !== hub.center) {
+        assert.equal(room.works.length, 6)
+        assert.ok(Math.abs(Math.abs(tile.u) - Math.abs(tile.v)) >= 2)
+      }
+      for (const gate of tile.gates) {
+        const [x, y] = DELTA[gate]
+        const step = tile === hub.center || tile.hubGate === gate ? 2 : 1
+        const next = byPosition.get(tile.u + x * step + ',' + (tile.v + y * step))
+        if (!next) continue
+        assert.equal(atGate(tour, gate)?.key, next.key)
+        assert.equal(tour.neighbours[gate]?.id, next.exhibit?.id ?? next.key)
+        assert.ok(next.gates.includes(OPPOSITE[gate]))
+        visited.add(next)
+      }
+    }
+    assert.equal(visited.size, sites.length)
+  }
+})
+
+test('the three vessel tiers hold their silhouette and stay within the geometry budget', () => {
+  for (const detail of [0, 1, 2] as const)
+    for (const open of [false, true]) {
+      const quadrant = vessel(detail, open)
+      quadrant.computeBoundingBox()
+      const bounds = quadrant.boundingBox!
+      assert.ok(bounds.min.y < -0.65)
+      assert.ok(Math.abs(bounds.max.y - 8.35) < 1e-5)
+      if (open) assert.equal(bounds.min.z, -INTERVAL / 2)
+      assert.ok((4 * quadrant.index!.count) / 3 <= [12000, 1400, 160][detail])
+      quadrant.dispose()
+    }
+})
+
+test('the extended skyline leaves the rotunda site clear beyond the pavement window', () => {
+  const tour = explore(studiesFor('r16'), opening)
+  assert.ok(tour.hub && tour.horizon.includes(tour.hub))
+  const scene = new Scene()
+  const shore = new Shore(scene)
+  shore.update(tour, new Float32Array(WIDTH * WIDTH * 4))
+  assert.equal(scene.children.length, 6)
+  const { x, z } = onAxis(tour.hub.u * INTERVAL, tour.hub.v * INTERVAL)
+  for (const mesh of scene.children) {
+    assert.ok(mesh instanceof InstancedMesh)
+    for (let i = 0; i < mesh.count; i++) {
+      const a = mesh.instanceMatrix.array
+      assert.ok(Math.hypot(a[16 * i + 12] - x, a[16 * i + 14] - z) > 1)
+    }
+  }
+  shore.dispose()
 })

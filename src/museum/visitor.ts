@@ -48,6 +48,7 @@ export type Guide = {
   mouseMode: (active: boolean) => void
   prompt: (index: number) => void
   moved: () => void
+  vista: (active: boolean) => void
 }
 
 type Flight = {
@@ -74,7 +75,7 @@ type Pointer = {
 }
 
 export class Visitor {
-  private camera = new T.PerspectiveCamera(55, 1, 0.052, 240)
+  private camera = new T.PerspectiveCamera(55, 1, 0.052, 320)
   private renderer: T.WebGLRenderer
   private observer: ResizeObserver
   private ray = new T.Raycaster()
@@ -119,6 +120,7 @@ export class Visitor {
   private entering = false
   private title = false
   private heroMix = 0
+  private balcony?: { ground: Pose; side: Gate; progress: number; rising: boolean; after?: () => void }
   private parallax = new T.Vector2()
   private aim = new T.Vector2()
   private highlighted = -1
@@ -197,6 +199,7 @@ export class Visitor {
 
   setTitle(title: boolean) {
     if (this.title === title) return
+    this.leaveVista()
     this.title = title
     this.entering = false
     this.flight = undefined
@@ -229,7 +232,41 @@ export class Visitor {
     )
   }
 
+  private leaveVista() {
+    if (!this.balcony) return
+    this.pose = this.balcony.ground
+    this.balcony = undefined
+    this.guide.vista(false)
+  }
+
+  vista() {
+    if (!this.inHub || this.title || this.crossing || this.exiting) return
+    if (this.balcony) {
+      this.balcony.rising = !this.balcony.rising
+      this.balcony.after = undefined
+    } else {
+      this.interrupt()
+      this.clearHover()
+      const side = nearest(direction(this.pose.yaw))
+      this.balcony = { ground: this.pose, side, progress: 0, rising: true }
+      this.pose = { ...this.pose, yaw: heading(side), pitch: -0.325 }
+      this.guide.vista(true)
+    }
+    this.stop()
+    this.request()
+  }
+
+  descend(after?: () => void) {
+    if (!this.balcony) return false
+    this.balcony.rising = false
+    this.balcony.after = after
+    this.stop()
+    this.request()
+    return true
+  }
+
   contemplate() {
+    if (this.descend(() => this.contemplate())) return
     if (!this.inHub || this.title) return
     this.interrupt()
     this.stop()
@@ -263,6 +300,7 @@ export class Visitor {
       this.request()
       return
     }
+    this.leaveVista()
     this.flight = undefined
     this.clearHover()
     this.select(null)
@@ -366,7 +404,31 @@ export class Visitor {
       0,
       'YXZ',
     )
-    camera.fov = lerp(lerp(camera.aspect < 0.92 ? 88 : 76, this.galleryFov, k), h.fov, mix)
+    // Keep the water visible between the nearer piers and blades. Match
+    // both endpoint lenses and their derivatives across the bridge rebase.
+    const lens = lerp(camera.aspect < 0.92 ? 88 : 76, this.galleryFov, k)
+    const spanLens = camera.aspect < 0.92 ? lens : Math.min(lens, 58)
+    camera.fov = lerp(lerp(lens, spanLens, Math.sin(Math.PI * k) ** 2), h.fov, mix)
+    if (this.balcony) {
+      const { ground, side, progress: p } = this.balcony
+      // Rise inside the drum, then clear the inner balustrade horizontally.
+      const t = smooth(p)
+      const outward = smooth((p - 0.68) / 0.32)
+      const dest = gatePoint(side, lerp(22.8, 29.17, outward), 0.84 * outward)
+      const travel = smooth(p / 0.76)
+      camera.position.set(
+        lerp(ground.x, dest.x, travel),
+        1.72 + 24.25 * smooth(p / 0.83),
+        lerp(ground.z, dest.z, travel),
+      )
+      camera.rotation.set(
+        lerp(ground.pitch, pose.pitch, t),
+        -ground.yaw - wrap(pose.yaw - ground.yaw) * t,
+        0,
+        'YXZ',
+      )
+      camera.fov = lerp(camera.fov, camera.aspect < 0.92 ? 93 : 67, t)
+    }
     if (mix) {
       const w = this.canvas.clientWidth,
         hgt = this.canvas.clientHeight
@@ -387,6 +449,15 @@ export class Visitor {
     if (this.heroMix !== Number(this.title)) {
       this.heroMix = T.MathUtils.clamp(this.heroMix + (this.title ? dt : -dt) / 0.75, 0, 1)
       this.request()
+    }
+    if (this.balcony) {
+      const b = this.balcony
+      const step = this.reduced.matches ? 1 : dt / 2.35
+      b.progress = T.MathUtils.clamp(b.progress + (b.rising ? step : -step), 0, 1)
+      if (!b.rising && b.progress === 0) {
+        this.leaveVista()
+        b.after?.()
+      } else if (b.progress < 1) this.request()
     }
     if (this.inHub) {
       const warmth = this.room.atrium.warmth.value
@@ -483,7 +554,7 @@ export class Visitor {
         this.inHub ? smooth((depth(this.pose) - 24) / 6) : smooth((depth(this.pose) - 5) / 5.7),
       )
       this.room.setTime(this.reduced.matches ? 0 : now * 0.001)
-      this.room.setPose(this.pose, this.tour)
+      this.room.setPose(this.pose, this.tour, this.camera)
       if (this.room.skyTransitioning) {
         if (this.reduced.matches) this.room.setSkyMode(this.skyMode, true)
         else this.request()
@@ -513,7 +584,7 @@ export class Visitor {
   }
 
   private walk(strafe: number, advance: number) {
-    if (this.exiting) return
+    if (this.exiting || this.balcony) return
     const f = direction(this.pose.yaw)
     const to = {
       x: this.pose.x + advance * f.x - strafe * f.z,
@@ -637,6 +708,7 @@ export class Visitor {
     this.request()
   }
   exit(side: Gate) {
+    if (this.descend(() => this.exit(side))) return
     if (this.exiting || this.crossing || !this.tour.center.gates.includes(side)) return
     this.stop()
     this.exiting = true
@@ -943,7 +1015,7 @@ export class Visitor {
     // An immediate overlook can finish between two animation frames.
     this.syncCamera()
     room.setTime(this.reduced.matches ? 0 : this.clock * 0.001)
-    room.setPose(this.pose, tour)
+    room.setPose(this.pose, tour, this.camera)
     const { id, title } = this.tour.exhibit
     const old = this.renderer.getSize(new T.Vector2())
     const ratio = this.renderer.getPixelRatio()
@@ -975,6 +1047,7 @@ export class Visitor {
     return this.pickAt(new T.Vector2(0, 0))
   }
   private pickAt(ndc: T.Vector2) {
+    if (this.balcony) return null
     this.ray.setFromCamera(ndc, this.camera)
     if (this.inHub) {
       const hit = atriumHit(this.ray.ray)
@@ -1195,6 +1268,7 @@ export class Visitor {
       e.metaKey
     )
       return
+    if (this.balcony && !e.key.startsWith('Arrow')) return
     this.sprinting = e.shiftKey
     if (e.key === 'Shift') return
     if (

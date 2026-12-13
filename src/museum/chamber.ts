@@ -22,7 +22,6 @@ import {
 import {
   mistUniforms,
   paintingFragment,
-  portalFragment,
   surfaceVertex,
   trimFragment,
   trimVertex,
@@ -40,7 +39,6 @@ type ChamberOptions = {
   stone: T.Texture
   lowRes: boolean
   compact: boolean
-  exteriorOnly?: boolean
   after?: Promise<void>
   exhibit: Exhibition
   light: boolean
@@ -59,7 +57,7 @@ doorway.lineTo(SPAN / 2, HEIGHT)
 doorway.lineTo(-SPAN / 2, HEIGHT)
 doorway.closePath()
 
-export function portalFace(detail = 72) {
+function portalFace(detail = 72) {
   return new T.ShapeGeometry(doorway, detail)
 }
 
@@ -122,19 +120,6 @@ function canvasTexture(
   return texture
 }
 
-function inscription(title: string, light: boolean) {
-  return canvasTexture(1536, 176, (ctx) => {
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = 'normal 89px Georgia, serif'
-    ctx.letterSpacing = '9px'
-    ctx.fillStyle = light ? '#f5eddb' : '#100c07'
-    ctx.fillText(title.toUpperCase(), 768, 94, 1510)
-    ctx.fillStyle = light ? '#30291b' : '#e4d1a6'
-    ctx.fillText(title.toUpperCase(), 768, 89, 1510)
-  })
-}
-
 function wallGroup(yaw: number) {
   const normal = direction(yaw)
   const wall = new T.Group()
@@ -162,34 +147,29 @@ export class Chamber {
   private ceilingStyle: number
   private materialKey?: string
   private wall: ReturnType<Chamber['surface']>
-  private exterior: ReturnType<Chamber['surface']>
 
   constructor(options: ChamberOptions) {
     this.options = options
-    const { exhibit, exteriorOnly } = options
+    const { exhibit } = options
     this.finish = finish(exhibit.id)
     const { materials } = exhibit
     this.materialKey = JSON.stringify(materials)
     this.ceilingStyle = materials ? ceilings[materials.ceiling] : this.finish
-    this.wall = this.surface(exteriorOnly ? undefined : materials?.wall)
-    this.exterior = this.surface(materials?.exterior)
+    this.wall = this.surface(materials?.wall)
     this.concrete = options.concrete
     this.stone = options.stone
-    if (exteriorOnly) {
-      this.exteriorShell()
-    } else {
-      this.ceiling()
-      exhibit.works.forEach((work, i) => this.hang(work, i))
-      for (const gate of options.gates) this.opening(gate)
-      // A terminal pavilion has seven solid walls, but only six paintings.
-      if (options.gates.length === 1) {
-        const hung = hanging(options.gates)
-        for (let i = 0; i < 8; i++) {
-          if (doorWall[options.gates[0]] === i || hung.some((frame) => frame.wall === i)) continue
-          const wall = wallGroup(i * OCTANT)
-          this.scene.add(wall)
-          this.plaster(wall, new T.Vector4())
-        }
+
+    this.ceiling()
+    exhibit.works.forEach((work, i) => this.hang(work, i))
+    for (const gate of options.gates) this.opening(gate)
+    // A terminal pavilion has seven solid walls, but only six paintings.
+    if (options.gates.length === 1) {
+      const hung = hanging(options.gates)
+      for (let i = 0; i < 8; i++) {
+        if (doorWall[options.gates[0]] === i || hung.some((frame) => frame.wall === i)) continue
+        const wall = wallGroup(i * OCTANT)
+        this.scene.add(wall)
+        this.plaster(wall, new T.Vector4())
       }
     }
     // Coalesce all the frames, mouldings and brass details by finish and shading role.
@@ -220,12 +200,8 @@ export class Chamber {
     })
   }
 
-  matches(gates: Gate[], materials: Exhibition['materials'], exteriorOnly = false) {
-    return (
-      Boolean(this.options.exteriorOnly) === exteriorOnly &&
-      this.gates.join() === gates.join() &&
-      this.materialKey === JSON.stringify(materials)
-    )
+  matches(gates: Gate[], materials: Exhibition['materials']) {
+    return this.gates.join() === gates.join() && this.materialKey === JSON.stringify(materials)
   }
 
   get gates() {
@@ -527,33 +503,21 @@ export class Chamber {
     }
   }
 
-  private plasterMaterial(parent: T.Object3D, frame?: T.Vector4, depth = 0, width = SPAN) {
+  private plasterMaterial(parent: T.Object3D, frame?: T.Vector4) {
     const { light } = this.options
-    const { materials } = this.options.exhibit
-    const extColor = materials?.exteriorTint
-      ? new T.Color(materials.exteriorTint).convertLinearToSRGB()
-      : new T.Color()
     const uniforms = {
       wallMap: this.wall.map,
       wallNormal: this.wall.normal,
       wallRepeat: this.wall.repeat,
       wallStrength: this.wall.strength,
       hasWall: this.wall.loaded,
-      extMap: this.exterior.map,
-      extNormal: this.exterior.normal,
-      extRepeat: this.exterior.repeat,
-      extStrength: this.exterior.strength,
-      extTint: { value: new T.Vector3(extColor.r, extColor.g, extColor.b) },
-      hasExtTint: { value: Boolean(materials?.exteriorTint) },
-      hasExt: this.exterior.loaded,
       day: { value: Number(light) },
       gate: { value: frame ? 0 : 1 },
-      depth: { value: depth },
       offset: { value: parent.rotation.y * 0.1504 },
       stone: { value: light ? this.stone : this.concrete },
       tint: { value: new T.Vector3(...finishes[this.finish].wall) },
       finish: { value: this.finish },
-      w: { value: width },
+      w: { value: SPAN },
       h: { value: HEIGHT },
       frame: { value: frame ?? new T.Vector4() },
       ...mistUniforms(this.options.sky),
@@ -566,20 +530,19 @@ export class Chamber {
     })
   }
 
-  private plaster(parent: T.Object3D, frame?: T.Vector4, depth = 0) {
+  private plaster(parent: T.Object3D, frame?: T.Vector4) {
     const { light } = this.options
     const { materials } = this.options.exhibit
-    const material = this.plasterMaterial(parent, frame, depth)
+    const material = this.plasterMaterial(parent, frame)
     this.mesh(
       parent,
       frame ? new T.PlaneGeometry(SPAN + 0.006, HEIGHT) : portalFace(),
       material,
       0,
       frame ? HEIGHT / 2 : 0,
-      -depth,
-      depth === 0 ? { wall: true } : undefined,
+      0,
+      { wall: true },
     )
-    if (depth > 0) return
     // Corner reveal and two small base grooves.
     if (frame && this.ceilingStyle) {
       const wood = this.ceilingStyle === 2
@@ -787,83 +750,18 @@ export class Chamber {
     const { light } = this.options
     const wall = wallGroup(heading(side))
     this.scene.add(wall)
-    for (let i = 0; i < 3; i++) {
-      const z = -i * 1.05
-      this.plaster(wall, undefined, -z)
-      const ring = new T.CylinderGeometry(PORTAL, PORTAL, 1.05, 144, 1, true).rotateX(Math.PI / 2)
-      this.mesh(
-        wall,
-        ring,
-        new T.ShaderMaterial({
-          vertexShader: surfaceVertex,
-          fragmentShader: portalFragment,
-          side: T.DoubleSide,
-          uniforms: {
-            stone: { value: this.stone },
-            day: { value: Number(light) },
-            depth: { value: i },
-            ...mistUniforms(this.options.sky),
-          },
-        }),
-        0,
-        LINTEL,
-        z - 0.525,
-      )
-      this.detail(
-        wall,
-        new T.RingGeometry(PORTAL - 0.006, PORTAL + 0.034, 144),
-        light ? '#826746' : '#a38a68',
-        0,
-        LINTEL,
-        z + 0.008,
-        'metal',
-      )
-      this.detail(
-        wall,
-        new T.RingGeometry(PORTAL - 0.004, PORTAL + 0.026, 144),
-        light ? '#fff3ce' : '#deb177',
-        0,
-        LINTEL,
-        z - 0.75,
-        'metal',
-      )
-      this.box(wall, light ? '#c7ad7b' : '#8d7352', base * 2, 0.01, 0.024, 0, 0.004, z - 0.39, 'metal')
-    }
-    // A deep exterior casing. Seen from the causeway the openings are cut into a
-    // single cast block with an apron below the water line.
-    this.plaster(wall, undefined, 3.15)
-    for (const s of [-1, 1]) {
-      const cheek = this.mesh(
-        wall,
-        new T.PlaneGeometry(3.15, HEIGHT),
-        this.plasterMaterial(wall, new T.Vector4(), 3.15, 3.15),
-        (s * SPAN) / 2,
-        HEIGHT * 0.5,
-        -1.575,
-      )
-      cheek.rotation.y = (s * Math.PI) / 2
-    }
-    const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
-    this.box(wall, casing, SPAN, 0.08, 3.15, 0, HEIGHT, -1.575)
+    // Preserve the gallery-side opening and exact ray target. The outer
+    // bronze throat, quay and frieze belong to the same batch at every LOD.
+    this.plaster(wall)
     this.detail(
       wall,
-      new T.RingGeometry(PORTAL - 0.01, PORTAL + 0.035, 144).rotateY(Math.PI),
-      light ? '#d1b076' : '#b5905a',
+      new T.RingGeometry(PORTAL - 0.006, PORTAL + 0.034, 144),
+      light ? '#826746' : '#a38a68',
       0,
       LINTEL,
-      -3.164,
+      0.008,
       'metal',
     )
-    const text = this.own(inscription(this.options.exhibit.title, light))
-    this.mesh(
-      wall,
-      new T.PlaneGeometry(4.46, 0.512).rotateY(Math.PI),
-      new T.MeshBasicMaterial({ map: text, transparent: true, depthWrite: false }),
-      0,
-      5.33,
-      -3.158,
-    )
-    this.box(wall, light ? '#a0825a' : '#896b47', SPAN, 0.018, 0.06, 0, HEIGHT - 0.107, -3.151, 'metal')
     this.mesh(
       wall,
       new T.CircleGeometry(PORTAL - 0.008, 96),
@@ -873,84 +771,5 @@ export class Chamber {
       0.01,
       { gate: side },
     )
-  }
-
-  /** Lightweight exterior-only pavilion shell for diagonal / nearby exhibits so
-   * kitty-corner rooms across the water display their real exterior textures. */
-  private exteriorShell() {
-    const { light, gates } = this.options
-    const doors = gates.map((g) => doorWall[g])
-    for (let k = 0; k < 8; k++) {
-      if (doors.includes(k)) continue
-      const wall = wallGroup(k * OCTANT)
-      this.scene.add(wall)
-      const material = this.plasterMaterial(wall, new T.Vector4(1, 1, 0, 0), 0)
-      this.mesh(
-        wall,
-        new T.PlaneGeometry(SPAN + 0.006, HEIGHT + 0.04),
-        material,
-        0,
-        HEIGHT / 2 + 0.02,
-        0,
-      )
-    }
-    const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
-    for (const side of gates) {
-      const wall = wallGroup(heading(side))
-      this.scene.add(wall)
-      this.plaster(wall, undefined, 3.15)
-      this.plaster(wall, undefined, 0)
-      const tunnel = new T.CylinderGeometry(PORTAL, PORTAL, 3.15, 64, 1, true).rotateX(Math.PI / 2)
-      this.mesh(
-        wall,
-        tunnel,
-        new T.ShaderMaterial({
-          vertexShader: surfaceVertex,
-          fragmentShader: portalFragment,
-          side: T.DoubleSide,
-          uniforms: {
-            stone: { value: this.stone },
-            day: { value: Number(light) },
-            depth: { value: 1 },
-            ...mistUniforms(this.options.sky),
-          },
-        }),
-        0,
-        LINTEL,
-        -1.575,
-      )
-      for (const s of [-1, 1]) {
-        const cheek = this.mesh(
-          wall,
-          new T.PlaneGeometry(3.15, HEIGHT),
-          this.plasterMaterial(wall, new T.Vector4(), 3.15, 3.15),
-          (s * SPAN) / 2,
-          HEIGHT * 0.5,
-          -1.575,
-        )
-        cheek.rotation.y = (s * Math.PI) / 2
-      }
-      this.box(wall, casing, SPAN, 0.08, 3.15, 0, HEIGHT, -1.575)
-      this.detail(
-        wall,
-        new T.RingGeometry(PORTAL - 0.01, PORTAL + 0.035, 72).rotateY(Math.PI),
-        light ? '#d1b076' : '#b5905a',
-        0,
-        LINTEL,
-        -3.164,
-        'metal',
-      )
-      this.box(
-        wall,
-        light ? '#a0825a' : '#896b47',
-        SPAN,
-        0.018,
-        0.06,
-        0,
-        HEIGHT - 0.107,
-        -3.151,
-        'metal',
-      )
-    }
   }
 }

@@ -1,5 +1,6 @@
 import type { Artifact, Exhibition, Gate, Viewpoint } from '../../shared/museum'
-import { ENTRANCE, studiesFor, wings } from '../../shared/rooms'
+import { ENTRANCE, studiesFor, wings, studyWing, studyPrefix } from '../../shared/rooms'
+import { INTERVAL, SEA_LEVEL, CAUSEWAY, REVEAL } from './dimensions'
 
 /** East, west, south, north in the unfolded plan. North is over the water. */
 export const GATES = [1, -1, 2, -2] as const
@@ -31,6 +32,7 @@ export type Tour = {
   outlook?: Outlook
   installations: Placement[]
   tiles: Tile[]
+  horizon: Tile[]
   center: Tile
   hub?: Tile
   window: { u: number; v: number }
@@ -47,7 +49,8 @@ export const HUB: Exhibition = {
   intro: '',
   sky: '/architecture/atrium-sky.webp',
 }
-export const WINDOW = 3
+export const WINDOW = 5
+export const HORIZON = 9
 export const WIDTH = 2 * WINDOW + 1
 export function siteIndex(tile: Tile, tour: Tour) {
   return tile.u - tour.window.u + WINDOW + WIDTH * (tile.v - tour.window.v + WINDOW)
@@ -93,7 +96,7 @@ function joined(a: bigint, b: bigint) {
   if (j - i === 1n) return true
   let t = (i * 0x9e3779b1n + j * 0x85ebca6bn) & 0xffffffffn
   t = (t ^ (t >> 16n)) * 0x7feb352dn
-  return Number((t ^ (t >> 15n)) & 255n) < 145
+  return Number((t ^ (t >> 15n)) & 255n) < 211
 }
 export function paths(point: Point) {
   const rank = rankAt(point)
@@ -127,19 +130,26 @@ export function atGate(tour: Tour, gate: Gate) {
 // faces a different direction here. The silk hangs north of the east span.
 function placement(room: Exhibition, tile: Tile): Artifact {
   const art = room.artifact!
-  if (room.id === ENTRANCE) return { ...art, gate: -1, offset: [-25.8, 0, -5] }
+  if (room.id === ENTRANCE)
+    return {
+      ...art,
+      gate: -1,
+      offset: [-(REVEAL + CAUSEWAY / 2 + 2.45), 0, -5],
+      view: { ...art.view, yaw: art.view.yaw + 0.06, setback: 0.04 },
+    }
   const gate = tile.gates.includes(art.gate) ? art.gate : tile.gates[0]
   const angle = ((doorWall[gate] - doorWall[art.gate]) * Math.PI) / 4
   const [u, h, v] = art.offset
   const [x, y] = DELTA[gate]
-  const advance = gate === tile.hubGate ? 6.5 : 0
+  // Preserve each sculpture's offset from the viewpoint at midspan.
+  const advance = (gate === tile.hubGate ? REVEAL + CAUSEWAY / 2 : INTERVAL / 2) - 16
   return {
     ...art,
     gate,
     yaw: (art.yaw ?? 0) - angle,
     offset: [
       u * Math.cos(angle) - v * Math.sin(angle) + advance * x,
-      h,
+      h + (art.motion === 'float' ? SEA_LEVEL : 0),
       v * Math.cos(angle) + u * Math.sin(angle) + advance * y,
     ],
     view: { ...art.view, yaw: art.view.yaw + angle },
@@ -150,59 +160,62 @@ export function explore(exhibit: Exhibition, catalog: Exhibition[], northCopy = 
   const plan = wings(catalog)
   const numbered = exhibit.id.startsWith('r')
   const wing: Gate = numbered
-    ? 2
+    ? studyWing(exhibit.id)
     : northCopy || exhibit.id > ENTRANCE
       ? -2
       : plan[1].some((e) => e.id === exhibit.id)
         ? 1
         : -1
-  const index =
-    wing === 2 ? BigInt(exhibit.id.slice(1)) : BigInt(plan[wing].findIndex((e) => e.id === exhibit.id))
+  const commissions = (side: Gate) => (side === 2 ? 0n : BigInt(plan[side].length))
+  const index = numbered
+    ? commissions(wing) + BigInt(exhibit.id.slice(studyPrefix[wing].length))
+    : BigInt(wing === 2 ? -1 : plan[wing].findIndex((e) => e.id === exhibit.id))
   const position = exhibit === HUB ? { u: 0n, v: 0n } : turn(locate(index), wing)
-  const available = (a: ReturnType<typeof address>) =>
-    a && (a.wing === undefined || a.wing === 2 || a.index < BigInt(plan[a.wing].length))
   // Keep the same visible shoreline on both halves of each ceremonial bridge.
   const window =
     exhibit === HUB || index === 0n ? { u: -Number(position.u), v: -Number(position.v) } : { u: 0, v: 0 }
   const tiles: Tile[] = [],
     installations: Placement[] = []
-  for (let u = window.u - WINDOW; u <= window.u + WINDOW; u++)
-    for (let v = window.v - WINDOW; v <= window.v + WINDOW; v++) {
+  // From the upper ring the eye clears the first five rows. Continue the same
+  // address graph beyond the floor texture window for the long views.
+  const horizon: Tile[] = []
+  for (let u = window.u - HORIZON; u <= window.u + HORIZON; u++)
+    for (let v = window.v - HORIZON; v <= window.v + HORIZON; v++) {
       const p = { u: position.u + BigInt(u), v: position.v + BigInt(v) }
       const a = address(p)
-      if (!a || !available(a)) continue
+      if (!a) continue
       const hubGate = a.index === 0n && a.wing ? OPPOSITE[a.wing] : undefined
       const gates = GATES.filter((g) => {
-        if (!a.wing) return g === 2 || !!plan[g].length
+        if (!a.wing) return true
         if (g === hubGate) return true
         const b = address(neighbour(p, g))
-        return b?.wing === a.wing && available(b) && joined(a.index, b.index)
+        return b?.wing === a.wing && joined(a.index, b.index)
       })
       const tile: Tile = { u, v, rank: a.rank, gates, hubGate }
-      const room = !a.wing
-        ? HUB
-        : a.wing !== 2
-          ? plan[a.wing][Number(a.index)]
-          : !u && !v
-            ? exhibit
-            : a.index === 0n
-              ? studiesFor('r0')
-              : undefined
+      const distant = Math.max(Math.abs(u - window.u), Math.abs(v - window.v)) > WINDOW
+      const room = !a.wing ? HUB : a.wing !== 2 ? plan[a.wing][Number(a.index)] : undefined
+      if (a.wing && !room) {
+        tile.key = studyPrefix[a.wing] + (a.index - commissions(a.wing))
+        if (!u && !v) tile.exhibit = exhibit
+        else if (hubGate) tile.exhibit = studiesFor(tile.key)
+      }
       if (room) {
         tile.exhibit = room
         const duplicate = a.wing === -2 && room.id === ENTRANCE
         tile.key = duplicate ? 'north:' + room.id : room.id
         tile.exteriorTint = room.materials?.exteriorTint
-        if (room.artifact && !duplicate)
+        if (!distant && room.artifact && !duplicate)
           installations.push({ id: room.id, tile, artifact: placement(room, tile) })
       }
-      tiles.push(tile)
+      if (distant) horizon.push(tile)
+      else tiles.push(tile)
     }
   const center = tiles.find((t) => !t.u && !t.v)!
-  const hub = tiles.find((t) => t.exhibit === HUB)
+  const hub = tiles.find((t) => t.exhibit === HUB) ?? horizon.find((t) => t.exhibit === HUB)
   const tour: Tour = {
     exhibit,
     tiles,
+    horizon,
     installations,
     center,
     window,
@@ -215,7 +228,7 @@ export function explore(exhibit: Exhibition, catalog: Exhibition[], northCopy = 
     const tile = atGate(tour, gate)!
     if (tile === hub || tile.rank === center.rank - 4n) tour.back = gate
     if (tile.rank === center.rank + 4n) tour.onward = gate
-    tour.neighbours[gate] = tile.exhibit ?? studiesFor('r' + tile.rank / 4n)
+    tour.neighbours[gate] = tile.exhibit ?? studiesFor(tile.key!)
     const reverse = installations.find((i) => i.tile === tile && i.artifact.gate === OPPOSITE[gate])
       ?.artifact.reverseView
     if (reverse) tour.outlook = { owner: tile.exhibit!.id, side: gate, view: reverse }

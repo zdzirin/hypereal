@@ -1,262 +1,346 @@
 import * as T from 'three'
-import { portalFace } from './chamber'
-import { GATES, WIDTH, siteIndex, doorWall, type Tour } from './labyrinth'
-import { APOTHEM, HEIGHT, HUB_RADIUS, INTERVAL, LINTEL, OCTANT, PORTAL, SPAN, onAxis } from './plan'
+import { GATES, HORIZON, siteIndex, type Tile, type Tour } from './labyrinth'
+import { SEA_LEVEL, HUB_RADIUS, INTERVAL, heading, onAxis } from './plan'
 import { grading, horizonFog, horizonUniforms, mistUniforms, type MistUniforms } from './shaders'
+import { vessel, type Detail } from './vessel'
+import { studiesFor } from '../../shared/rooms'
+import type { Finish } from '../../shared/museum'
 
-/** The rooms just beyond the occupied ones need only facades. Draw their
- * walls, parapets, circular reveals and all the bridges in a handful of calls. */
-const sites = WIDTH * WIDTH
-const apertures = sites * GATES.length
-
-// The rooms across the water catch the last light between concrete fins.
-// Modelled as relief here because a single rib may cover less than a pixel.
-const facade = (sky?: Partial<MistUniforms>) =>
-  new T.ShaderMaterial({
-    side: T.DoubleSide,
-    uniforms: mistUniforms(sky),
-    vertexShader: `
-    #include <colorspace_pars_fragment>
-    varying vec2 st;
-    varying vec3 colour;
-    varying vec3 n;
-    varying vec3 world;
-    varying float drum;
-    void main(){
-      colour=sRGBTransferOETF(vec4(instanceColor,1.)).rgb;
-      st=uv;
-      n=normalize(mat3(instanceMatrix)*normal);
-      drum=step(3.6,length(position.xz));
-      vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);
-      world=w.xyz;
-      gl_Position=projectionMatrix*viewMatrix*w;
-    }`,
-    fragmentShader: `
-    varying vec2 st;
-    varying vec3 colour;
-    varying vec3 n;
-    varying vec3 world;
-    varying float drum;
-    ${grading}
-    ${horizonUniforms}
-    uniform float hasMist;
-    ${horizonFog}
-    void main(){
-      vec3 N=normalize(n);
-      float sun=.5+.5*dot(N,normalize(vec3(.94,.0,.31)));
-      vec3 tint=vec3(1.,.78,.53);
-      float count=mix(23.,96.,drum);
-      float u=st.x*count;
-      float fade=1.-smoothstep(.31,.98,fwidth(u));
-      float ridge=cos(u*6.283)*fade;
-      vec3 wall=colour*(.69+.57*sun+.16*ridge)*(.52+.39*st.y);
-      float rim=1.-smoothstep(.0,.016+fwidth(st.y),abs(st.y-.974));
-      wall+=tint*rim*.18;
-      wall+=tint*.15*exp(-16.*(1.-st.y));
-      wall*=.54+.46*smoothstep(.0,.163,st.y);
-      if(drum>.5){
-        float frame=1.-smoothstep(.33,.43,abs(st.y-.5));
-        float light=mix(.38,smoothstep(-.1,.73,ridge),fade);
-        wall+=tint*frame*light*(.47-.18*st.y);
-      }else{
-        wall*=.78+.22*smoothstep(.0,.17,min(st.x,1.-st.x));
-        wall+=tint*.066*(1.-smoothstep(.0,.006+fwidth(st.y),abs(st.y-.092)));
-      }
-      if(hasMist>.5){
-        wall=mix(wall,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
-      }
-      wall=gradeHighlight(wall);
-      gl_FragColor=sRGBTransferEOTF(vec4(clamp(wall,0.,1.),1.));
-      #include <colorspace_fragment>
-    }`,
-  })
-
-const trimShader = (sky?: Partial<MistUniforms>) =>
-  new T.ShaderMaterial({
-    side: T.DoubleSide,
-    uniforms: mistUniforms(sky),
-    vertexShader: `
-    #include <colorspace_pars_fragment>
-    varying vec3 colour;
-    varying vec3 n;
-    varying vec3 world;
-    void main(){
-      colour=sRGBTransferOETF(vec4(instanceColor,1.)).rgb;
-      n=normalize(mat3(instanceMatrix)*normal);
-      vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);
-      world=w.xyz;
-      gl_Position=projectionMatrix*viewMatrix*w;
-    }`,
-    fragmentShader: `
-    varying vec3 colour;
-    varying vec3 n;
-    varying vec3 world;
-    ${grading}
-    ${horizonUniforms}
-    uniform float hasMist;
-    ${horizonFog}
-    void main(){
-      vec3 N=normalize(n);
-      if(!gl_FrontFacing) N=-N;
-      float sun=.5+.5*dot(N,normalize(vec3(.78,.56,.31)));
-      vec3 wall=colour*(.74+.32*sun);
-      if(hasMist>.5){
-        wall=mix(wall,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
-      }
-      wall=gradeHighlight(wall);
-      gl_FragColor=sRGBTransferEOTF(vec4(clamp(wall,0.,1.),1.));
-      #include <colorspace_fragment>
-    }`,
-  })
-
-function normalizedPortalFace(detail = 28) {
-  const geometry = portalFace(detail)
-  const uv = geometry.attributes.uv
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) / SPAN + 0.5, uv.getY(i) / HEIGHT)
+// Colour and relief stream as a pair. Until both arrive use the same patina
+// as the horizon instance. Layers stay put when the neighbourhood rebases.
+type Slot = { layer: number; finish: Finish; loaded: boolean }
+const capacity = 12
+const patinas = ['#cfc1ad', '#494c50', '#a5a299', '#65534b']
+const vertexShader = /* glsl */ `
+  attribute vec2 finish;
+  attribute vec4 surface;
+  attribute vec4 accent;
+  attribute vec3 lamp;
+  varying float label;
+  varying vec3 world, tint, trim, N;
+  varying vec2 st, role;
+  varying vec3 mapping;
+  void main(){
+    vec3 p=position;
+    if(-p.z>${INTERVAL / 2 - 0.01}) p.z-=surface.w;
+    if((finish.x==4. && accent.w>.5) || (finish.x==6. && accent.w<.5)) p=vec3(0.);
+    label=accent.w-1.;
+    world=(instanceMatrix*vec4(p,1.)).xyz;
+    N=mat3(instanceMatrix)*normal;
+    tint=instanceColor;
+    trim=finish.x==3.?lamp:accent.rgb;
+    st=uv;
+    role=finish;
+    mapping=surface.xyz;
+    gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+  }`
+const fragmentShader = /* glsl */ `
+  uniform highp sampler2DArray extMap, extNormal;
+  uniform sampler2D stone, titles;
+  varying float label;
+  varying vec3 world, tint, trim, N;
+  varying vec2 st, role;
+  varying vec3 mapping;
+  ${grading}
+  ${horizonUniforms}
+  ${horizonFog}
+  float hash(vec2 p) {
+    vec3 q=fract(p.xyx*.1031);
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
   }
-  uv.needsUpdate = true
-  return geometry
-}
+  float joint(float x,float width) {
+    float aa=max(.001,fwidth(x));
+    return (1.-smoothstep(0.,width+aa,abs(fract(x+.5)-.5)))*min(1.,width*2./aa);
+  }
+  void main(){
+    vec3 n=normalize(N);
+    if(!gl_FrontFacing) n=-n;
+    vec3 eye=cameraPosition-world;
+    vec3 V=normalize(eye);
+    vec3 sun=normalize(vec3(.86,.54,.32));
+    float y=world.y;
+    float d=length(eye.xz);
+    float kind=role.x;
+    float grain=texture2D(stone,st*.23).r-.61;
+    float sky=.78+.22*voidLight;
+    float diffuse=.73+.29*dot(n,sun)+.12*n.y;
+    vec3 gold=vec3(1.,.62,.29);
+    vec3 c;
+    if(kind>5.5) {
+      float ink=texture2D(titles,vec2(st.x,(label+st.y)/8.)).r;
+      c=mix(vec3(.12,.081,.049),vec3(.96,.825,.59),ink);
+    } else if(kind<.5) {
+      vec3 base=tint*(1.+.54*grain);
+      if(mapping.x>=0.) {
+        vec3 uvw=vec3(st/mapping.y,mapping.x);
+        vec3 tex=texture(extMap,uvw).rgb;
+        base=tex*(.76+.38*tint)+.07*tint;
+        vec3 bump=texture(extNormal,uvw).xyz*2.-1.;
+        vec3 tangent=abs(n.y)>.8 ? vec3(1.,0.,0.) : normalize(cross(n,vec3(0.,1.,0.)));
+        vec3 normal=normalize(n*max(.1,bump.z)+(bump.x*tangent+bump.y*cross(tangent,n))*mapping.z*1.65);
+        diffuse+=clamp(dot(normal-n,sun),-.37,.37);
+        base+=.13*pow(max(0.,dot(normal,normalize(sun+V))),22.);
+      }
+      // Vertical rain traces and close-grained cedar in the unmapped studies.
+      float run=texture2D(stone,st*vec2(.63,.052)).g-.61;
+      base*=1.+.18*run;
+      if(mapping.x<0. && tint.r>tint.b+.075 && tint.r<.52) {
+        base*=.93+.32*run-.18*joint(st.x/.24,.024);
+      }
+      float row=floor((y+.001)/.8);
+      float x=st.x/2.93+mod(row,2.)*.48;
+      float seams=joint(x,.004);
+      if(abs(n.y)<.5 && y<6.4) seams=max(seams,joint(y/.8,.011));
+      float variation=hash(vec2(floor(x),row))-.5;
+      c=base*diffuse*sky*(1.+variation*.086-.34*seams);
+      c*=.67+.33*smoothstep(0.,.45,y);
+      if(y<6.4 && abs(n.y)<.5){
+        c*=1.-.22*smoothstep(5.55,6.4,y);
+        c*=1.-.17*exp(-abs(st.x+5.83)*6.)*smoothstep(2.3,6.,y);
+      }
+      c+=vec3(.028,.035,.044);
+    } else if(kind<1.5 || kind>4.5) {
+      float wet=smoothstep(-.66,-.4,y);
+      c=vec3(.165,.18,.196)*(1.+grain*.54)*(.64+wet*.54);
+      c*=sky*(.79+.33*n.y)*(1.-.32*joint(st.x/1.78,.008));
+      c+=vec3(.1,.107,.104)*exp(-abs(y+.5)*38.);
+    } else if(kind<2.5) {
+      float brush=texture2D(stone,st*vec2(.35,7.)).r;
+      float edge=pow(max(0.,1.-abs(dot(V,n))),3.);
+      c=(trim*.32+vec3(.16,.085,.037))*(.63+brush*.55)*diffuse;
+      c+=gold*(.24*edge+.08*exp(-y*.87));
+      c*=.68+.32*smoothstep(.0,1.5,5.28-y);
+      c+=gold*.19*exp(-abs(y-4.95)*2.5);
+    } else if(kind<3.5) {
+      c=gold*.77+trim*.46;
+    } else {
+      float side=abs(st.x);
+      c=vec3(.067,.049,.035)+gold*(.42*exp(-abs(side-2.28)*5.)+.18*exp(-.67*y));
+    }
+    c*=role.y;
+    c=mix(c,horizonMist(-eye),mistFactor(d));
+    gl_FragColor=sRGBTransferEOTF(vec4(gradeHighlight(c),1.));
+    #include <colorspace_fragment>
+  }`
 
-// Each portal has a face and a trim ring at both ends.
+// At most two batches per tier, including portals, blades, lanterns and spans.
 export class Shore {
   private material: T.ShaderMaterial
-  private facade: T.ShaderMaterial
-  private wall: T.InstancedMesh
-  private opening: T.InstancedMesh
-  private rim: T.InstancedMesh
-  private beam: T.InstancedMesh
-  private casing: T.InstancedMesh
-  private lantern: T.InstancedMesh
-  private layers: T.InstancedMesh[]
-  constructor(scene: T.Scene, sky?: Partial<MistUniforms>) {
-    this.material = trimShader(sky)
-    this.facade = facade(sky)
-    this.wall = this.layer(
-      new T.PlaneGeometry(SPAN + 0.006, HEIGHT + 0.08).translate(0, HEIGHT / 2 - 0.04, 0),
-      sites * 8,
-      this.facade,
-    )
-    this.opening = this.layer(normalizedPortalFace(28), apertures * 2, this.facade)
-    this.rim = this.layer(
-      new T.RingGeometry(PORTAL - 0.05, PORTAL + 0.026, 64).translate(0, LINTEL, 0.025),
-      apertures * 2,
-    )
-    this.beam = this.layer(new T.BoxGeometry(1, 1, 1), apertures * 7)
-    this.casing = this.layer(new T.BoxGeometry(1, 1, 1), apertures * 3, this.facade)
-    this.lantern = this.layer(new T.CylinderGeometry(3.93, 3.96, 1, 48, 1, true), sites, this.facade)
-    this.layers = [this.wall, this.opening, this.rim, this.beam, this.casing, this.lantern]
-    for (const layer of this.layers) scene.add(layer)
+  private layers: T.InstancedMesh[] = []
+  private titles?: T.CanvasTexture
+  private labels = new Map<bigint, number>()
+  private slots = new Map<string, Slot>()
+  private sites: Tile[] = []
+
+  private maps: T.DataArrayTexture[]
+  private last = new T.Vector3(Infinity, 0, 0)
+  private view = new T.Matrix4()
+  private frustum = new T.Frustum()
+  private sphere = new T.Sphere(new T.Vector3(), 16)
+  constructor(
+    scene: T.Scene,
+    sky?: Partial<MistUniforms>,
+    stone?: T.Texture,
+    private redraw?: () => void,
+  ) {
+    const size = typeof window !== 'undefined' && window.innerWidth > 900 ? 768 : 512
+    this.maps = Array.from({ length: 2 }, () => {
+      const map = new T.DataArrayTexture(null, size, size, capacity)
+      map.wrapS = map.wrapT = T.RepeatWrapping
+      map.magFilter = T.LinearFilter
+      map.minFilter = T.LinearMipmapLinearFilter
+      map.generateMipmaps = true
+      return map
+    })
+    this.material = new T.ShaderMaterial({
+      uniforms: {
+        ...mistUniforms(sky),
+        stone: { value: stone },
+        titles: { value: null },
+        extMap: { value: this.maps[0] },
+        extNormal: { value: this.maps[1] },
+      },
+      vertexShader,
+      fragmentShader,
+      side: T.DoubleSide,
+    })
+    for (const level of [0, 1, 2] as Detail[])
+      for (const open of [false, true]) {
+        const geometry = vessel(level, open)
+        geometry.computeVertexNormals()
+        const count = 4 * (2 * HORIZON + 1) ** 2
+        geometry.setAttribute('lamp', new T.InstancedBufferAttribute(new Float32Array(count * 3), 3))
+        for (const name of ['surface', 'accent'])
+          geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(count * 4), 4))
+        const mesh = new T.InstancedMesh(geometry, this.material, count)
+        mesh.name = 'Vessel ' + level + (open ? ' portal' : ' wall')
+        mesh.setColorAt(0, new T.Color())
+        mesh.frustumCulled = false
+        mesh.count = 0
+        scene.add(mesh)
+        this.layers.push(mesh)
+      }
   }
-  private layer(geometry: T.BufferGeometry, total: number, material: T.Material = this.material) {
-    const m = new T.InstancedMesh(geometry, material, total)
-    m.frustumCulled = false
-    // Pre-allocate instanceColor so the facade shader always receives the attribute even when count is 0.
-    m.setColorAt(0, new T.Color('#ffffff'))
-    m.count = 0
-    m.visible = false
-    return m
-  }
-  update(tour: Tour, passages: Float32Array, mounted?: ReadonlySet<bigint>) {
-    for (const layer of this.layers) layer.count = 0
-    passages.fill(0)
-    const base = new T.Matrix4(),
-      matrix = new T.Matrix4(),
-      scale = new T.Vector3(),
-      tone = new T.Color()
-    const part = (
-      layer: T.InstancedMesh,
-      colour: string,
-      x: number,
-      y: number,
-      z: number,
-      w = 1,
-      h = 1,
-      d = 1,
-    ) => {
-      matrix
-        .makeTranslation(x, y, z)
-        .scale(scale.set(w, h, d))
-        .premultiply(base)
-      layer.setMatrixAt(layer.count, matrix)
-      layer.setColorAt(layer.count++, tone.set(colour))
+
+  private async load(slot: Slot) {
+    const { finish, layer } = slot
+    const loader = new T.ImageLoader()
+    try {
+      const images = await Promise.all([loader.loadAsync(finish.map), loader.loadAsync(finish.normal)])
+      if (this.slots.get(finish.map) !== slot) return
+      const canvas = document.createElement('canvas')
+      const size = this.maps[0].image.width
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.setTransform(1, 0, 0, -1, 0, size)
+      this.maps.forEach((map, i) => {
+        ctx.drawImage(images[i], 0, 0, size, size)
+        const pixels = ctx.getImageData(0, 0, size, size).data
+        map.image.data ??= new Uint8Array(pixels.length * capacity)
+        map.image.data.set(pixels, pixels.length * layer)
+        map.addLayerUpdate(layer)
+        map.needsUpdate = true
+      })
+      slot.loaded = true
+      this.last.x = Infinity
+      this.redraw?.()
+    } catch {
+      if (this.slots.get(finish.map) === slot) console.warn('Exterior finish unavailable', finish.map)
     }
+  }
+
+  update(tour: Tour, passages: Float32Array, mounted?: ReadonlySet<bigint>) {
+    if (mounted && this.redraw) {
+      if (!this.titles) {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1536
+        canvas.height = 176 * 8
+        this.titles = new T.CanvasTexture(canvas)
+        this.titles.anisotropy = 4
+        this.material.uniforms.titles.value = this.titles
+      }
+      const ctx = this.titles.image.getContext('2d')!
+      ctx.fillStyle = 'black'
+      ctx.fillRect(0, 0, 1536, 176 * 8)
+      ctx.fillStyle = 'white'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'normal 89px Georgia, serif'
+      ctx.letterSpacing = '9px'
+      this.labels.clear()
+      for (const tile of tour.tiles) {
+        if (!mounted.has(tile.rank)) continue
+        const title = tile.exhibit?.title ?? studiesFor(tile.key!).title
+        const row = this.labels.size
+        this.labels.set(tile.rank, row + 1)
+        ctx.fillText(title.toUpperCase(), 768, (7 - row) * 176 + 89, 1510)
+      }
+      this.titles.needsUpdate = true
+    }
+    this.sites = [...tour.tiles, ...tour.horizon].filter((t) => t !== tour.hub)
+    passages.fill(0)
     for (const tile of tour.tiles) {
       if (tile === tour.hub) continue
-      const { u, v, rank, gates, exteriorTint } = tile
-      const { x, z } = onAxis(u * INTERVAL, v * INTERVAL)
-      const full =
-        Boolean(mounted?.has(rank)) ||
-        rank === tour.center.rank ||
-        (Math.abs(u) + Math.abs(v) === 1 &&
-          tour.center.gates.some((gate) => {
-            const step = gate === 1 ? u : gate === -1 ? -u : gate === 2 ? v : -v
-            return step === 1
-          }))
-      const near = Math.hypot(u - tour.window.u, v - tour.window.v) < 1.8
-      const roof = Number(rank % 3n) * 0.38 + 1.12
-      base.makeTranslation(x, 0, z)
-      part(
-        this.lantern,
-        exteriorTint ?? (near ? '#39342e' : '#574e44'),
-        0,
-        HEIGHT + roof / 2,
-        0,
-        1,
-        roof,
-      )
-      const start = siteIndex(tile, tour) * 4
-      for (const gate of gates) passages[start + GATES.indexOf(gate)] = 1
-      for (let k = 0; k < 8; k++) {
-        const angle = OCTANT * k
-        base.makeRotationY(-angle).setPosition(x, 0, z)
-        const open = gates.some((g) => doorWall[g] === k)
-        if (!full) {
-          const tint =
-            exteriorTint ?? (near ? (k < 3 ? '#393330' : '#302d2b') : k < 3 ? '#554d45' : '#443f3b')
-          if (open) {
-            part(this.opening, tint, 0, 0, -APOTHEM - 3.15)
-            part(this.opening, '#292623', 0, 0, -APOTHEM)
-            for (const side of [-1, 1])
-              part(
-                this.casing,
-                tint,
-                side * SPAN * 0.5,
-                HEIGHT / 2,
-                -APOTHEM - 1.575,
-                0.05,
-                HEIGHT,
-                3.15,
-              )
-            part(this.casing, tint, 0, HEIGHT, -APOTHEM - 1.575, SPAN, 0.1, 3.15)
-            part(this.rim, near ? '#b9905f' : '#a58c72', 0, 0, -APOTHEM - 3.19)
-            part(this.rim, '#a07d55', 0, 0, -APOTHEM - 0.05)
-          } else part(this.wall, tint, 0, 0, -APOTHEM)
-        }
-        if (!open) continue
-        // Only this half of each causeway belongs to this pavilion.
-        const d =
-          (tile.hubGate && doorWall[tile.hubGate] === k ? 2 * INTERVAL - HUB_RADIUS : INTERVAL * 0.5) -
-          APOTHEM
-        for (const side of [-1, 1]) {
-          part(this.beam, '#614831', side * 1.28, 0, -APOTHEM - d * 0.5, 0.068, 0.073, d)
-          part(this.beam, '#c9ae7b', side * 1.28, 0.039, -APOTHEM - d * 0.5, 0.022, 0.009, d)
-        }
+      for (const gate of tile.gates) passages[siteIndex(tile, tour) * 4 + GATES.indexOf(gate)] = 1
+    }
+    if (this.redraw) {
+      const nearby = new Map<string, Finish>()
+      for (const tile of [...tour.tiles].sort((a, b) => a.u * a.u + a.v * a.v - b.u * b.u - b.v * b.v)) {
+        const finish = tile.exhibit?.materials?.exterior
+        if (finish) nearby.set(finish.map, finish)
+        if (nearby.size === capacity) break
+      }
+      for (const [url, slot] of this.slots)
+        if (nearby.get(url)?.normal !== slot.finish.normal) this.slots.delete(url)
+      const free = new Set(Array.from({ length: capacity }, (_, i) => i))
+      for (const slot of this.slots.values()) free.delete(slot.layer)
+      for (const [url, finish] of nearby) {
+        if (this.slots.has(url)) continue
+        const layer = free.values().next().value!
+        free.delete(layer)
+        const slot = { layer, finish, loaded: false }
+        this.slots.set(url, slot)
+        void this.load(slot)
       }
     }
-    for (const layer of this.layers) {
-      layer.visible = layer.count > 0
-      layer.instanceMatrix.needsUpdate = true
-      if (layer.instanceColor) layer.instanceColor.needsUpdate = true
+    this.last.x = Infinity
+    if (!this.redraw) this.draw()
+  }
+
+  draw(camera?: T.PerspectiveCamera) {
+    if (camera) {
+      const view = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      if (this.last.distanceToSquared(camera.position) < 0.0001 && this.view.equals(view)) return
+      this.last.copy(camera.position)
+      this.view.copy(view)
+      this.frustum.setFromProjectionMatrix(view)
+    }
+    for (const layer of this.layers) layer.count = 0
+    const matrix = new T.Matrix4(),
+      tone = new T.Color(),
+      accent = new T.Color(),
+      lamp = new T.Color()
+    for (const tile of this.sites) {
+      const { x, z } = onAxis(tile.u * INTERVAL, tile.v * INTERVAL)
+      this.sphere.center.set(x, 4, z)
+      const d = camera ? Math.hypot(camera.position.x - x, camera.position.z - z) : Math.hypot(x, z)
+      if (d > 238) continue
+      if (camera && !this.frustum.intersectsSphere(this.sphere)) {
+        // A roof just above the main frustum may still be reflected below it.
+        this.sphere.center.y = -4 + 2 * SEA_LEVEL
+        if (!this.frustum.intersectsSphere(this.sphere)) continue
+      }
+      const tier = d < 39 ? 0 : d < 96 ? 1 : 2
+      const seed = Number(tile.rank % 65521n)
+      const family = (Math.imul(seed, 2654435761) >>> 29) % 4
+      const materials = tile.exhibit?.materials
+      const finish = materials?.exterior
+      const slot = finish && this.slots.get(finish.map)
+      tone.set(tile.exteriorTint ?? patinas[family]).convertLinearToSRGB()
+      lamp.set(materials?.lamp ?? '#ffc58b').convertLinearToSRGB()
+      accent
+        .set(materials?.inlay ?? ['#b58857', '#717782', '#78a494', '#ae7449'][family])
+        .convertLinearToSRGB()
+      for (const gate of GATES) {
+        const open = tile.gates.includes(gate)
+        const mesh = this.layers[tier * 2 + Number(open)]
+        const i = mesh.count++
+        mesh.setMatrixAt(i, matrix.makeRotationY(-heading(gate)).setPosition(x, 0, z))
+        mesh.setColorAt(i, tone)
+        const attr = mesh.geometry.attributes
+        attr.surface.setXYZW(
+          i,
+          slot?.loaded ? slot.layer : -1,
+          finish?.repeat ?? 1,
+          finish?.strength ?? 0,
+          tile.hubGate === gate ? 1.5 * INTERVAL - HUB_RADIUS : 0,
+        )
+        attr.lamp.setXYZ(i, lamp.r, lamp.g, lamp.b)
+        attr.accent.setXYZW(i, accent.r, accent.g, accent.b, this.labels.get(tile.rank) ?? 0)
+      }
+    }
+    for (const mesh of this.layers) {
+      mesh.visible = mesh.count > 0
+      if (!mesh.visible) continue
+      const { surface, accent, lamp } = mesh.geometry.attributes
+      for (const attr of [mesh.instanceMatrix, mesh.instanceColor!, surface, accent, lamp]) {
+        if (attr instanceof T.BufferAttribute) {
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0, mesh.count * attr.itemSize)
+        }
+        attr.needsUpdate = true
+      }
     }
   }
   dispose() {
-    for (const m of this.layers) {
-      m.geometry.dispose()
-      m.dispose()
+    this.titles?.dispose()
+    this.slots.clear()
+    for (const mesh of this.layers) {
+      mesh.geometry.dispose()
+      mesh.dispose()
     }
     this.material.dispose()
-    this.facade.dispose()
+    this.maps.forEach((map) => map.dispose())
   }
 }

@@ -15,7 +15,7 @@ export function workId({ exhibit, index }: Visit) {
 }
 
 export function findWork(catalog: Exhibition[], key: string): Visit | undefined {
-  const match = /^((?:r\d+)|(?:\d{4}-\d{2}-\d{2}))\.([1-6])$/.exec(key)
+  const match = /^((?:r[NEW]?\d+)|(?:\d{4}-\d{2}-\d{2}))\.([1-6])$/.exec(key)
   if (!match) return
   const exhibit = getExhibition(catalog, match[1])
   const index = Number(match[2]) - 1

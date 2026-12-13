@@ -234,8 +234,32 @@ function colonnade() {
     // clerestories between the bays pick up the ocean light.
     for (const level of [17.5, 24.25]) {
       const slit = i === 2 || i === 13
-      band(28.55, level, 28.55, level + (slit ? 2.65 : 6.16), 0.7, 0, 0.48)
-      if (slit) band(28.55, level + 4.95, 28.55, level + 6.16, 0.54, 0, 0.48)
+      if (level === 24.25) {
+        // Recessed upper arcade, springing from the existing piers.
+        const rise = (t: number) => level + 2.4 + 3.55 * Math.sqrt(Math.max(0, 1 - ((2 * t) / bay) ** 2))
+        for (const r of [26.18, 29.45])
+          g.quad(
+            radial(a, r, rise(a)),
+            radial(b, r, rise(b)),
+            radial(b, r, level + 6.16),
+            radial(a, r, level + 6.16),
+            0,
+            0.77,
+            0.55,
+          )
+        g.quad(
+          radial(a, 26.18, rise(a)),
+          radial(b, 26.18, rise(b)),
+          radial(b, 29.45, rise(b)),
+          radial(a, 29.45, rise(a)),
+          0,
+          0.6,
+          0.92,
+        )
+      } else {
+        band(28.55, level, 28.55, level + (slit ? 2.65 : 6.16), 0.7, 0, 0.48)
+        if (slit) band(28.55, level + 4.95, 28.55, level + 6.16, 0.54, 0, 0.48)
+      }
       band(29.5, level, 29.5, level + 0.62, 0.95)
       band(29.5, level + 0.62, 28.55, level + 0.62, 0.8)
       band(29.5, level + 1.17, 29.5, level + 1.24, 1.4, 1)
