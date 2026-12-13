@@ -132,7 +132,7 @@ const voidSky = /* glsl */ `
   uniform sampler2D glyphs;
   uniform float time;
   const float tau = 6.2831853;
-  const float rowsPerRad = 86.5 / 1.5707963;
+  const float rowsPerRad = 126.0 / 1.5707963;
 
   vec3 cellSeed(vec2 id) {
     vec3 p = fract(id.xyx * vec3(.1031,.1030,.0973));
@@ -142,28 +142,33 @@ const voidSky = /* glsl */ `
 
   vec3 voidColor(vec3 d, float lod, float energy) {
     if (d.y <= 0.) return voidHorizon;
-    float mist = sin(dot(d,vec3(4.,6.,-3.)) + .044*time)
-               * cos(dot(d,vec3(2.,-5.,7.)) - .031*time);
+    float mist = sin(dot(d,vec3(3.1,4.6,-2.4)) + .20*time)
+               * cos(dot(d,vec3(1.9,-3.8,5.1)) - .15*time);
     vec3 zenith = mix(vec3(3.,5.,5.), vec3(222.,228.,226.), voidLight) / 255.;
     vec3 sky = mix(voidHorizon,zenith,1.-(1.-d.y)*(1.-d.y));
-    sky += .010 * mist * smoothstep(0.,.13,d.y);
+    sky += .006 * mist * smoothstep(0.,.13,d.y);
 
-    // Equal angular steps from the zenith. A smooth displacement of the
-    // latitude lines moves the text together without tearing individual rows.
+    // Equal angular steps from the zenith. Smooth latitude & row drift keeps
+    // the text cohesive without tearing rows or pinching at the pole.
     float radius = length(d.xz);
-    float flow = sin(dot(d,vec3(11.,-4.,8.)) + .15*time + 1.7*mist);
-    float r = atan(radius,d.y) * rowsPerRad + .68*flow*radius;
+    float flow = sin(dot(d,vec3(6.2,-3.0,5.2)) + .42*time + 1.35*mist);
+    float polarMask = smoothstep(.04,.24,radius);
+    float r = atan(radius,d.y) * rowsPerRad + .55*flow*radius;
     float row = floor(r + .5);
     vec2 cell;
     float column = 0.;
+    float az = atan(d.x,-d.z) / tau + .5;
     if (row == 0.) {
       // One tangent-plane glyph at the pole, where longitude is undefined.
       cell = d.xz * rowsPerRad * vec2(1.5,1.);
     } else {
       float ring = sin(row/rowsPerRad) * rowsPerRad;
       float count = floor(tau * ring * 1.5 + .5);
-      float x = (atan(d.x,-d.z)/tau + .5) * count
-              + .27*sin(row*.41 + .11*time) + fract(row*.618);
+      vec3 rowRand = cellSeed(vec2(row, 19.));
+      float rowMask = smoothstep(2., 8., row);
+      float rowDrift = .26 * rowMask * sin(row*.37 - .38*time + rowRand.x*tau)
+                     + mod(.075 * time * rowMask * (rowRand.y - .5), count);
+      float x = az * count + rowDrift + fract(row*.618);
       column = mod(floor(x),count);
       cell = vec2(fract(x)-.5,row-r);
       // Project the innermost rings onto each letter's tangent plane.
@@ -173,30 +178,49 @@ const voidSky = /* glsl */ `
       }
     }
 
+    // Broad sweeping directional/elevation swell + counter-drifting diagonal current
+    // moving gracefully through the letter field.
+    float w1 = (.64 * time - dot(d,vec3(2.9,3.6,-2.0))) / tau;
+    float w2 = (.45 * time + dot(d,vec3(-4.6,3.1,3.9))) / tau;
+    float swell = -cos(tau * w1 + .38 * mist);
+    float counter = sin(tau * w2 - .30 * flow);
+    float sheenBand = sin(dot(d,vec3(7.5,10.0,-5.0)) - .52*time + .85*flow);
+    float grad = smoothstep(-.86,.96,.72*swell + .36*counter + .09*sheenBand);
+
+    // Monotonic wave-front clock: faster subtle glyph cycling along passing gradient
+    // wave fronts, calmer in quiet troughs, immune to large-time drift.
     vec3 seed = cellSeed(vec2(column,row)+1.);
-    float tick = floor(time*(.045 + .085*seed.y) + seed.x);
+    float waveClock = .72 * (w1 - .125 * sin(tau * (w1 + .12)))
+                    + .28 * (w2 - .105 * sin(tau * w2));
+    float tick = floor((4.5 + 8.0 * seed.y * seed.y) * waveClock
+                     + (.04 + .09 * seed.z) * time + seed.x * 19.3);
     float index = floor(fract(seed.z + tick*.381966) * 64.);
     vec2 uv = vec2((index + .5 + clamp(cell.x,-.5,.5))/64., .5 + .75*cell.y);
-    float ink = textureLod(glyphs,uv,lod).a * (1.-smoothstep(.41,.5,abs(cell.x)));
+    float rawInk = textureLod(glyphs,uv,lod).a;
+    float ink = clamp(rawInk * (1. + .18 * lod), 0., 1.) * (1.-smoothstep(.41,.5,abs(cell.x)));
 
-    // Broad, slow currents punctuated by shorter runs of luminous code.
-    float current = sin(dot(d,vec3(18.,32.,-14.)) - .29*time + 2.8*flow);
-    float ripple = sin(dot(d,vec3(-33.,55.,11.)) + .21*time + 3.*mist);
-    float wave = smoothstep(-.65,1.25,current + .58*ripple);
-    float run = smoothstep(.15,.95,sin(row*2.4 + 4.*flow + .17*time));
-    float density = .60 + .22*wave + .14*run;
-    float strength = (.30 + .36*seed.y + .34*run) * (.45 + .65*wave);
+    // Gentle downward-drifting column phase offsets and row stream modulation.
+    float colBand = mod(floor(az * 640.), 640.);
+    float colRand = cellSeed(vec2(colBand, 43.)).x;
+    float colStream = .5 + .5 * sin(r * .36 - time * (.50 + .55 * colRand) + colRand * tau);
+    float rowWave = .5 + .5 * sin(r * .80 - .48 * time + 2.0 * flow);
+    float stream = mix(rowWave, mix(rowWave, colStream, .40), polarMask);
+
+    float density = .60 + .28*grad + .08*stream;
+    float strength = (.64 + .18*seed.y + .14*stream) * (.42 + .64*grad);
     strength *= smoothstep(-.09,.09,density-seed.x) * smoothstep(0.,.019,d.y);
 
-    float hue = dot(d,vec3(6.,-8.,5.)) + .23*time + 1.6*mist;
-    vec3 sage = vec3(.255,.308,.273);
-    vec3 pewter = vec3(.343,.357,.363);
-    vec3 teal = vec3(.205,.296,.306);
-    vec3 pearl = vec3(.385,.362,.318);
-    vec3 sheen = mix(mix(sage,pewter,.5+.5*cos(hue)),
-                     mix(teal,pearl,.5+.5*sin(hue)),wave);
-    vec3 graphite = vec3(.435,.486,.462) + (sheen-vec3(.30))*.85;
-    return mix(sky, mix(sheen,graphite,voidLight), ink*strength*(1.+.24*energy));
+    // Tight, near-monochrome tonal range hugging the background with a whisper-muted sage undertone.
+    float tone = .5 + .5 * sin(dot(d,vec3(3.2,-4.0,2.5)) + .28*time + .7*mist);
+    vec3 darkTrough = mix(vec3(.112,.124,.117), vec3(.126,.138,.131), tone);
+    vec3 darkCrest  = mix(vec3(.228,.252,.239), vec3(.248,.270,.258), tone);
+    vec3 darkInk = mix(darkTrough, darkCrest, grad);
+
+    vec3 lightTrough = mix(vec3(.784,.806,.796), vec3(.802,.822,.813), tone);
+    vec3 lightCrest  = mix(vec3(.614,.643,.631), vec3(.638,.666,.654), tone);
+    vec3 lightInk = mix(lightTrough, lightCrest, grad);
+
+    return mix(sky, mix(darkInk, lightInk, voidLight), clamp(ink*strength*(1.+.22*energy), 0., 1.));
   }
 
   vec3 atmosphere(sampler2D panorama, vec2 uv) {
@@ -259,7 +283,7 @@ const voidSky = /* glsl */ `
 
   vec3 skyDome(vec3 d) {
     float pixel = max(.00001,max(length(dFdx(d)),length(dFdy(d))));
-    float lod = clamp(log2(48.*rowsPerRad*pixel)-.35,0.,3.);
+    float lod = clamp(log2(48.*rowsPerRad*pixel)-.52,0.,2.25);
     if (hasSkyA+hasSkyB == 0.) return voidColor(d,lod,0.);
     float radius = length(d.xz);
     float u = radius > .00001 ? fract(atan(d.x,-d.z)/tau+.5) : .5;
