@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hypereal · The tide house — Architecture and opening programme</title>
+<style>
+:root{--paper:#f6f3e9;--ink:#172e30;--brick:#a23419;--line:#b6b4a6;--sea:#b8ccc7}
+*{box-sizing:border-box} body{margin:auto;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
+main,header,footer{max-width:1100px;margin:auto;padding:0 5vw} header{padding-top:3rem}
+h1,h2,h3,blockquote{font:normal 2rem/1.1 Georgia,serif;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(3.7rem,9vw,7rem);margin:.35em 0 .1em}h2{font-size:clamp(2.3rem,5vw,4rem);margin:.2em 0 .6em}h3{margin:1.3em 0 .45em}p,li{max-width:75ch}li+li{margin-top:.8em}
+section,footer{border-top:1px solid var(--ink);margin-top:4rem;padding:2rem 0}footer{padding:2rem 5vw}
+small,nav,figcaption,.label,button{font:500 .8rem/1.5 ui-monospace,monospace} .label,small{color:var(--brick);text-transform:uppercase;letter-spacing:.09em}
+.lead,blockquote{font:normal 1.55rem/1.4 Georgia,serif;max-width:53ch;margin:1em 0}blockquote{border-left:3px solid var(--brick);padding-left:1rem}
+nav{display:flex;gap:1rem;flex-wrap:wrap;padding:1em 0} a{color:var(--brick);text-underline-offset:.16em}figure{margin:1.8em 0}figcaption{margin:.6em 0}
+svg,canvas{display:block;width:100%;height:auto}table{border-collapse:collapse;width:100%;font-size:.95rem;line-height:1.48} td,th{text-align:left;padding:.8em .5em;border-top:1px solid var(--line);vertical-align:top}th{color:var(--brick);font-weight:500}td:first-child{width:23%;font-weight:600}
+code,pre{font: .9em/1.55 ui-monospace,monospace;overflow-wrap:anywhere}pre{background:var(--ink);color:var(--paper);padding:1.2em;white-space:pre-wrap}
+.controls{display:flex;gap:.65em;flex-wrap:wrap;align-items:center;margin:1em 0}button{cursor:pointer;border:1px solid var(--ink);background:transparent;color:var(--ink);padding:.55em .8em}button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#count{font:normal 3.5rem/1 Georgia,serif;color:var(--brick)}.pair{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:1.4em} .pair p{font-size:.95rem} .pair strong{display:block}
+article{margin:3rem 0;border-top:1px solid var(--line);padding-top:1rem}
+@media(max-width:680px){body{font-size:16px}.pair{display:block}td,th{padding:.6em .25em;font-size:.85rem}td:first-child{width:26%}h3{font-size:1.7rem}}
+@media print{body{font-size:10pt;background:white}main,header,footer{padding:0}section,article{break-before:page;margin-top:0}figure,tr,pre,blockquote{break-inside:avoid}h3,h2{break-after:avoid}nav,.controls{display:none}*{print-color-adjust:exact}}
+</style>
+<header>
+<small>Hypereal &nbsp; / &nbsp; Architectural &amp; curatorial salon &nbsp; / &nbsp; 01</small>
+<h1>The Tide House</h1>
+<p class="lead">Give the ocean one building worth repeating. Give the visitor five entirely different reasons to go inside.</p>
+<nav><a href="#vessel">01 Vessel</a><a href="#rooms">02 Rooms</a><a href="#seam">03 Crossing</a><a href="#shore">04 City &amp; sightlines</a><a href="#curation">05 Curation</a><a href="#opening">06 Opening</a><a href="#build">07 Tonight</a></nav>
+</header>
+<main>
+<figure>
+<svg viewBox="0 0 900 514" role="img" aria-label="Front elevation. A long hood floats over two massive shoulders. A flared cut in the middle narrows to a bronze doorway. A high, thin lantern sweeps upward to the right.">
+<defs>
+<pattern id="courses" width="144" height="64" patternUnits="userSpaceOnUse"><rect width="144" height="64" fill="#c9b99f"/><path d="M0 0H144M0 32H144M25 0V32M96 32V64" stroke="#897b67" stroke-width="1"/><path d="M0 1H144M0 33H144" stroke="#e1d7be" stroke-width="1"/></pattern>
+<pattern id="fins" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#ba8a5d"/><path d="M1 0V10" stroke="#4c4236" stroke-width="4"/></pattern>
+</defs>
+<rect width="900" height="514" fill="#e6e5d9"/><rect y="454" width="900" height="60" fill="#91afa9"/>
+<path d="M250 144V107Q470 110 650 60V144Z" fill="url(#fins)"/><path d="M248 107Q470 110 652 60" fill="none" stroke="#323836" stroke-width="7"/>
+<path d="M66 428H834V445H66Z" fill="#695e51"/><path d="M84 445H816V468H84Z" fill="#3b4540"/><path d="M106 468H794V505H106Z" fill="#58716c"/>
+<rect x="170" y="172" width="560" height="256" fill="url(#courses)"/>
+<path d="M170 172H730V209L170 185Z" fill="#6a5b47" opacity=".52"/>
+<path d="M130 144H770V158L730 172H170L130 158Z" fill="#39362d"/><path d="M130 144H770V158H130Z" fill="#bcb59e"/>
+<path d="M338 428V220H562V428Z" fill="#443b30"/><path d="M338 428V220L378 260V428Z" fill="#877256"/>
+<path d="M562 428V220L522 260V428Z" fill="#292a24"/><path d="M338 220H562L522 260H378Z" fill="#1e2622"/>
+<path d="M378 428V260H522V428Z" fill="#141d1d" stroke="#b28258" stroke-width="3"/><path d="M395 428V287H416V428" fill="#9e371a"/>
+<path d="M730 173V433H736V173" fill="#77553e"/><path d="M0 454H900M70 463H833M159 475H630M24 485H820" stroke="#d6e3dd" opacity=".65"/>
+<path d="M450 365v60" stroke="#e8decb" stroke-width="11"/><circle cx="450" cy="361" r="5" fill="#e8decb"/>
+<g font-family="monospace" font-size="15" fill="#172e30"><text x="18" y="30">01 / LANDWARD ELEVATION</text><text x="819" y="65">+9.20</text><text x="819" y="149">+7.10</text><text x="819" y="225">+5.20</text><text x="835" y="430">±0.00</text><text x="835" y="475">−0.65</text></g>
+<path d="M654 60H810M770 144H810M562 220H810" stroke="#695e51" stroke-dasharray="3 5"/>
+</svg>
+<figcaption>01 &nbsp; Landward elevation, metres. A 1.8 m figure stands on the dry sill. The foundation is shown through the sea. The copper-colored line at the right is a rainwater outlet.</figcaption>
+</figure>
+<p class="lead">From the Atrium you see a strip of vermilion through a dark incision. Five steps sideways and the strip disappears. Inside, it takes twelve metres of walking backwards to see that entire painting. On the way out, the same incision holds the Atrium perfectly still while the water moves.</p>
+<p>The most important design decision is to put circulation <em>around</em> the art. The four wings remain public streets. Each house has one door onto a walkable quay, so every room can end in a painting, a descent or a dead silence. You can pass ten exhibitions without cutting through one. This trades the old convenience of exiting through another gallery wall for an uninterrupted installation and a clear return address.</p>
+<section id="vessel"><small>01 &nbsp; / &nbsp; A building that meets the sea</small><h2>The weight belongs at the edges.</h2>
+<p>The octagon reads like a construction kit because every face has the same value. The eye counts repeated panel lengths, circular trims and a drum perched on top. <code>Chamber.opening()</code> already builds a 3.15 m casing in three 1.05 m repeats. Adding another ring would just underline the repetition. The casing projects from a thin wall, the pavement shares a plane with the ocean, and the distant version reduces that assembly to planes, rings and boxes. Nothing tells us how the stone bears, drains or ages.</p>
+<p>Keep the quiet of an Ando wall, the precision of a Scarpa joint and the successive darkness of a Zumthor threshold. Give the house one unmistakable silhouette. A square stone block carries an exceptionally thin projecting edge. Behind it a roof of folded metal rises like the turned corner of a page. Every lantern rises to the visitor’s right when facing its entrance. That handedness makes the entrance side legible from a boat or an upper gallery.</p>
+<table>
+<tr><th>Element</th><th>Construction at full detail</th></tr>
+<tr><td>Water and base</td><td>Dry quay at y = 0. Mean water at −0.65 m. A 17.2 m square caisson reaches down to −2.40. An 18.30 m basalt course runs from −1.00 to −0.425. A 19.20 m square cap finishes at zero, with a 45 mm drip groove underneath. Show a dark wet band 180 mm high, sparse pale mineral deposits above it and a broken reflection underneath. The footing can disappear into opaque water.</td></tr>
+<tr><td>Body</td><td>14 × 14 m, 6.40 m to the soffit. Eight lifts of 800 mm, 2.4–3.6 m stones, staggered vertical beds. Use long L-shaped corner returns and a run of full-height jamb stones. Cut 55 mm off the four exposed corners, ease block edges 8 mm and recess the 12 mm joints. The dry walk is 2.60 m wide on all four sides.</td></tr>
+<tr><td>Cut</td><td>Remove a 5.60 × 5.20 m mouth from the front. Over 1.60 m, batter each cheek inwards 1 m and drop the head 1 m. Continue a straight 3.60 × 4.20 m passage for 2.40 m. Separate the last keyed stone from the inner 12 mm folded bronze lining with a 70 mm black rebate, returned on three sides. A single flush transverse strip marks the seam 2.80 m behind the face. Engrave the title on the left cheek at hand height.</td></tr>
+<tr><td>Cornice</td><td>16 × 16 m. Project 1 m all round. The 700 mm deep structural band tapers to a 350 mm fascia over a dark soffit, with a 90 mm recessed bearing line. Cut the underside drip 80 mm back. One open scupper feeds a bronze channel down the right return. Continue its stain across the joints and onto the cap.</td></tr>
+<tr><td>Lantern</td><td>10 × 4 m, centered. A curved folded hood rises from +8.0 to +9.2 m above the +7.1 m roof. Model the profile as h = 8 + 1.2t² across the long span. Deep bronze fins at 250 mm centres screen a luminous, opaque inner baffle. Its light matches the room. It never exposes a second sightline through the shell.</td></tr>
+</table>
+<p>Use four finish families across the fleet. Vein-cut travertine takes pale bronze. Blue-grey basalt takes blackened steel. Warm board-cast concrete takes oxidised copper. Silver limestone takes charred cedar under the eave. Keep the stone coursing aligned through all four. Runoff follows the outlet, salt follows elevation, polish follows footsteps. Only aggregate and the stone-cut sequence take a site seed. Reserve a more saturated metal for the wing’s first commission.</p>
+<h3>Spend polygons where the hand would touch.</h3>
+<p>Build the returns, splay, underside, cap and lantern once in <code>vessel.ts</code>. Cut the opening into indexed geometry. Weld the sill to its endpoints. Bake concavity and eave shadow into a vertex channel. Merge by shader family, with a surface ID per vertex. Batch repeated parts across sites in <a href="https://threejs.org/docs/pages/InstancedMesh.html">InstancedMesh</a>. Put stone, joint normal and packed finish maps in small equal-sized texture arrays. Instance attributes select the layer, patina amount, cut offset and lamp intensity. Geometry groups carrying separate materials still cost draws.</p>
+<p>Draw a sample in untextured white from the waterline and from 80 m. If the blade, mouth and floating edge disappear, fix the section before commissioning a single texture.</p>
+</section>
+<section id="rooms"><small>02 &nbsp; / &nbsp; Inside the same 14 metres</small><h2>Five ways to look.</h2>
+<p>All five rooms start on the same level floor with the same straight throat. Each owns a separate local coordinate system, enclosed walls, ceiling, floor, lighting, acoustic character, walkable surface and mount points. Dimensions below start at the end of the throat. Leave the first 2 m clear. Every room has an unobstructed reverse route to its one real door.</p>
+<table><tr><th>Room</th><th>Section, choreography and light</th></tr>
+<tr><td>I &nbsp; Nave<br>16 × 32 × 22 m</td><td>Walk under 4.2 m of bronze into a 22 m concrete shaft. A 1.1 m west slot at +19 m throws a diagonal across the end wall. Hang one 12 m-wide triptych there, two lower side pieces and nothing above them. Put the bench 14 m back. Project a static irradiance mask and use two depth-tested, feathered beam wedges. Keep their glare off the paint.</td></tr>
+<tr><td>II &nbsp; Enfilade<br>35 m deep</td><td>Three rooms 8, 11 and 14 m deep joined by two 1 m partitions. Widths 8, 10 and 12 m. Heights 5, 7 and 9 m. Align the openings, 3.0 then 2.4 m wide. At the entrance the distant panel could be a postcard. Two 1.8 m-deep side cabinets hide small objects until the return. Bake a different daylight falloff in each bay. All three rooms share one scene.</td></tr>
+<tr><td>III &nbsp; Court<br>24 × 30 × 12 m</td><td>A level overlook faces an 8 × 14 m black basin. Ten 150 mm risers descend to −1.50 m. A 2.4 m-wide folded ramp has two 15 m runs, level turns and the same final view. Place a 3 × 6 m island off centre. The visitor sees the top of a cast, its underside in the water, then its hollow side. Draw a clipped, inverted copy of the sculpture and soffit behind a bounded basin mask, distorted slightly in the water shader. No second live ocean mirror.</td></tr>
+<tr><td>IV &nbsp; Oculus<br>Ø 21 × 25 m</td><td>Slip in tangentially behind a curved screen. A 1.2 m annular skylight around a 7 m suspended disc draws a circle on the terrazzo. One 240° textile occupies the outer wall. The remaining arc is bare. A central seat lets the viewer reconstruct the whole by turning. Use a cylindrical UV mesh with a measured seam and a radial light function. Flat art gets tangent chords, never a bent painting.</td></tr>
+<tr><td>V &nbsp; Cloister<br>19 × 19 × 5.4 m</td><td>A 9 m dry garden, 1.1 m square piers at 3.6 m centres, four 2.3 m clear walks, eight recessed bays. Each turn alternates a small work at reading distance with an empty opening onto gravel. A continuous high slit reveals the weave of paper and cloth. Instance the piers and bake their shadows into the floor. Keep alternate bays empty.</td></tr></table>
+<p>In every room a mount specifies a local frame, maximum bounds, viewing cone, nearest inspection distance, lux treatment and unobstructed approach. A freestanding work supplies a footprint and a turning path. Position the camera from those bounds. A universal hanging height and six index-based camera poses would flatten these rooms back into one.</p>
+</section>
+<section id="seam"><small>03 &nbsp; / &nbsp; WebGL2 and Three.js</small><h2>Build the crossing twice, draw it once.</h2>
+<p>Use two real scenes and a rigid portal between them. Locally, metres stay metres. Globally, the map folds. The 35 m gallery can overlap another building on paper because its triangles never enter the exterior scene. Only the small, straight passage exists in both models.</p>
+<figure>
+<svg viewBox="0 0 900 230" role="img" aria-label="Section of the crossing showing a shared straight passage between two rendering planes with the physical crossing at its centre">
+<rect width="900" height="230" fill="#e6e3d7"/><rect x="340" y="25" width="240" height="174" fill="#c7d8d1"/>
+<path d="M180 32L340 75H580V30H180ZM36 168H864V181H36Z" fill="#635e50"/>
+<path d="M340 12V192M580 12V192" stroke="#244046" stroke-dasharray="3 4" stroke-width="2"/>
+<path d="M460 12V192" stroke="#a23419" stroke-width="3"/>
+<path d="M274 107H561L549 100M650 141H358L370 134" stroke="#a23419" stroke-width="2" fill="none"/>
+<g font-family="monospace" font-size="15" fill="#172e30">
+<text x="22" y="106">QUAY → ROOM</text><text x="697" y="141">ROOM → QUAY</text>
+<text x="300" y="216">−1.20 m</text><text x="439" y="216">s = 0</text><text x="550" y="216">+1.20 m</text><text x="199" y="65">splay</text><text x="700" y="45">room opens up</text></g></svg>
+<figcaption>02 &nbsp; Longitudinal section, schematic. The red line changes ownership. The dashed line farthest ahead supplies the rendering aperture. The two events are deliberately separated.</figcaption></figure>
+<h3>The near plane never has to cross its mask.</h3>
+<p>Let s increase into the gallery. The shared 2.40 m straight sleeve runs from −1.20 to +1.20. When outside, the exterior owns the entire sleeve and masks at +1.20. Once the eye crosses zero, the interior owns the identical sleeve and masks the ocean at −1.20. At the swap the nearest mask is 1.20 m away along the passage, comfortably beyond the current 0.052 m camera near plane. This remains true for reverse walking and side glances. For ultra-wide lenses bound the near-frustum corner radius too. Homogeneously clip the aperture polygon against the view frustum before computing its scissor. A behind-eye corner must never produce an inverted rectangle.</p>
+<p>Use one factory for both sleeve copies, including metric UVs, ambient values, trim, shading and vertex positions. Split floor edges at the two end planes. Only the owning copy draws. From inside the sleeve, any ray reaching the far end without hitting a wall traverses the same convex passage under either ownership. The surface underfoot never changes brightness or doubles. Keep local fog and exposure fixed through the sleeve, including when reversing.</p>
+<pre>Frames share +Y up and +Z pointing inward on both sides.
+E = exterior sleeve frame in the current floating origin
+I = interior sleeve frame in room coordinates
+M = I · inverse(E)
+Croom = M · Csea                    // camera world matrices
+Csea  = inverse(M) · Croom
+Pchild = Pparent                     // copy projection, including view offset
+E′ = T(−Δ) · E     Csea′ = T(−Δ) · Csea
+I · inverse(E′) · Csea′ = Croom</pre>
+<p>If adopting outward-facing frames at both ends, insert a half turn about local Y between them. Use only one convention. Rigid transforms preserve speed, field of view and handedness. Refresh camera world, inverse view and projection inverse before culling, picking or reflection. A reflection changes handedness and is handled separately.</p>
+<h3>One frame, with explicit ownership of every sample</h3>
+<p><code>Visitor</code> creates the WebGL2 context before constructing its renderer. Request <code>stencil:true</code> there and on the renderer, check the actual context attributes and <code>STENCIL_BITS</code> on the bound framebuffer. If the canvas lacks stencil, render to a verified depth-stencil target and present once. Allocate stencil explicitly for any target doing composition. A target does not inherit the canvas attachment. See <a href="https://threejs.org/docs/pages/RenderTarget.html">Three.js render targets</a>.</p>
+<p>Replace the direct draws in <code>Visitor</code>, including both postcard calls, with <code>World.renderView(camera, domain)</code>. Partition opaque, sky, aperture, translucent and UI draws explicitly. Use normal forward depth, clear depth 1 and clear stencil 0. Set <code>autoClear=false</code>, disable scissor, restore all write masks and clear color, depth and stencil once on the main target. Render scene backgrounds as explicit geometry. A background color can force a clear. See <a href="https://threejs.org/docs/pages/WebGLRenderer.html">WebGLRenderer</a> and <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/clear">WebGL clear semantics</a>.</p>
+<table><tr><th>Pass</th><th>State and purpose</th></tr>
+<tr><td>0 · Prepare</td><td>Resolve the active door, cameras, sky and exterior mirror first. Choose the approached doorway by walkable distance and facing with hysteresis. Hold it through crossing. Cull back-facing and fully clipped apertures. Deal with remote doors using an opaque recessed interior proxy with geometry and matching light. Never leave a hole.</td></tr>
+<tr><td>1 · Source</td><td>Draw the source opaque scene including jambs, sleeve, visible water and its sky. Active aperture stays open. All source objects in front of it write depth. Keep depth-write-off effects out of this pass.</td></tr>
+<tr><td>2 · Mask</td><td>Draw the exact aperture, double-sided, color writes off, depth test LEQUAL, depth writes on. Stencil ALWAYS, ref 1, mask 0xff. KEEP on stencil or depth failure, REPLACE on depth pass. Foreground edges occlude the mask. For multiple live doors assign unique refs and finish all masks before any reset. The closest aperture wins by depth.</td></tr>
+<tr><td>3 · Local reset</td><td>For each ref set stencil EQUAL, write mask 0, all operations KEEP. Draw a fullscreen triangle with clip z = w, depth test ALWAYS, depth write on. Write a known opaque destination fallback color at the same time. This replaces both stale source color and depth only on covered samples. A global clearDepth would destroy the jamb and yield leaks.</td></tr>
+<tr><td>4 · Destination</td><td>Keep EQUAL and write mask 0 for every child material. Draw the destination sky or closed ceiling, then opaque geometry with normal depth, then its translucent details. Clip destination geometry to s ≥ +1.20 going in, s ≤ −1.20 going out. Exclude the duplicate sleeve. Skip the host’s recessed proxy on exit. The reverse pass uses the actual exterior scene from the mapped eye, including all its parallax.</td></tr>
+<tr><td>5 · Restore</td><td>Redraw the same aperture at its original depth, color off, depth ALWAYS, stencil EQUAL. Now source translucency can pass in front of the door while fragments behind it fail depth. Draw source transparent items with stencil disabled and normal depth tests. Finish overlays once. Restore state in a finally block.</td></tr></table>
+<p><strong>Three.js trap.</strong> In the mask, reset, child and restore materials set <code>stencilWrite=true</code> even for read-only comparisons. Set <code>stencilWriteMask=0</code> for those reads. Cache variants per pass and retain custom shaders, maps and alpha tests. A global override material loses the art. Keep depth testing enabled with <code>AlwaysDepth</code> for both forced depth writes. See <a href="https://threejs.org/docs/pages/Material.html">Material stencil properties</a>.</p>
+<p>Install the destination half-space test in every geometry shader, including instanced stone, sea, fabric, labels and GLB materials. Use world positions after instancing and deformation. Three clipping chunks or an explicit signed-distance discard work. Let the direction-only sky ignore the spatial clip but obey stencil. A single millimetre of overlap inside an opaque rebate covers edge precision. No coincident floor quads, no global polygon offset, no change of near plane at the door. Keep viewport identical between eyes. Scissor in framebuffer pixels, expand two pixels and restore after each child. Do not resolve multisampling between passes. Avoid screen-space bloom, refraction or temporal history crossing the mask.</p>
+<h3>Water is a separate camera.</h3>
+<p>In the installed Three addon, <code>Reflector.onBeforeRender</code> hides the reflector, binds a private target and calls <code>renderer.render(scene, reflectionCamera)</code>. That bypasses the composite. It can also inherit a tiny portal scissor. The museum currently shares this one plane at −0.002 m across plaza, bridges, gallery floors and sea. Moving that plane alone would sink every floor.</p>
+<ol>
+<li>Extract the existing plaza shading onto the dry disc. Build raised deck meshes and local room floors with their own hit targets. Put one ocean plane at −0.65 m. Use the addon’s mirrored eye, reflected up vector, projection offset, texture matrix and oblique sea clip in a scheduled prepass. Remove its automatic render callback. Keep reflection sampling in the same linear color convention as the existing floor shader.</li>
+<li>Outside, use the current sea eye. Inside, use <code>inverse(M) · Croom</code> only when the exit can show water. Render a full mirror target with its own viewport, clear, depth and stencil. Hide the ocean and interior basin. Apply the exit half-space to the reflected exterior too, or the virtual camera inside the host can see its back wall. Where the real camera is below sea level, a visible ray through a level sill cannot then hit the lower sea surface. Skip that reflection.</li>
+<li>Use a separate mask from the <em>mirrored</em> eye for the near door when it is visible in the water from outside. Apply the same steps 1–5 with the mirror projection, mapping its water half-space into the room as well. Preserve the oblique water clip and add the door via shader clipping. Do not replace one plane with the other. Limit reflection to opaque low-detail room geometry and a prefiltered work. From inside, exclude the host door from this mirror. Other reflected houses use their recessed proxies. There is no recursive water pass.</li>
+<li>Restore target, cube face, mip, viewport, scissor and test, write masks, stencil, clipping, visible layers, XR and shadow flags even after an error. Keep render state in Three’s cache. Never sample an attached texture. Skip the entire ocean pass in a closed gallery view. If mirror cost is high, drop reflected detail before cutting the live reverse view.</li>
+</ol>
+<h3>Walk, pick and return by the same transform.</h3>
+<p>Replace the assumption that the centre tile is the camera’s domain with a tagged pose, either exterior site plus local position or interior site plus room position. Give <code>plan.ts</code> one data source for floor triangles, bridge limits, portal rectangles, mounts, rail edges and obstacles. Sweep a 0.28 m-radius capsule against the walkable boundary. Check vertical clearance including jump height. Use segment-plane intersection at s = 0 inside the inset opening, transform the contact point, residual movement, forward vector, velocity and animation targets exactly once, then collide the remainder in the other domain. Track the last nonzero side at exact equality. Never use a timer that prevents immediate reversal.</p>
+<p>Sample floor elevation plus the 1.69 m eye and jump offset. Give stairs a smooth camera ramp and the basin a blocked footprint. Replace <code>limitStep</code>, the circular <code>sightline</code> and fixed <code>arrival</code> curve with region queries, rectangle intersections and a walkable path through the same crossing. Raycast the nearest owner hit first. On an unobstructed aperture hit, transform the remaining ray once and compare clipped destination hits. Water and proxy walls cannot accept walk clicks. Update focus, keyboard, click, hover, automatic tours and history together.</p>
+<p>Keep the bridge midpoint strictly for rebasing and streaming. Map both endpoints, focus targets, queued clicks, sky origin, reflection camera and portal frames from the same canonical edge. Keep absolute addresses as BigInt and convert only local differences. Freeze the exterior sky at the quay while inside. Carry wave phase and patina seeds across rebases. Hold an immutable site-to-show snapshot during a visit so midnight cannot swap the door behind someone.</p>
+<p>Warm the room shell, low mip art and shader variants on approach. Draw the same lit entry recess in the proxy and resident versions. Keep the threshold blocked by a physical bronze shutter if essential geometry fails, with retry and a way back. Never show open ocean through an unloaded room. Deep links spawn at a validated interior viewing point with the assigned quay already available.</p>
+</section>
+<section id="shore"><small>04 &nbsp; / &nbsp; The four wings</small><h2>A fork, a canal, a city.</h2>
+<p class="lead">Stand under a cardinal lintel. Two houses flank the water. A third closes the long axis. Turn a quarter of the way toward the next wing and the backs of six more houses slide past their fronts. Above, the whole plan suddenly becomes legible.</p>
+<p>With the current 32 m pitch, a first house sits 64 m from the centre. The 7 × 7 <code>Tour</code> window suggests 49 locations, but the actual wedge and catalogue filters leave at most three sites per wing from the hub. Even infinite art would give only twelve outer houses here. Decouple the skyline from the current catalogue and the number of resident interiors.</p>
+<figure>
+<div class="controls" id="heights" aria-label="Choose viewing height"><button data-h="1.72" aria-pressed="true">Bridge</button><button data-h="19.19" aria-pressed="false">Lower gallery</button><button data-h="25.94" aria-pressed="false">Upper gallery</button></div>
+<div class="controls"><label for="yaw">Turn toward the diagonal</label><input type="range" min="0" max="38" value="0" id="yaw"><output for="yaw" id="angle">0°</output></div>
+<canvas id="projection" width="1000" height="470" aria-label="Perspective massing study of stone bodies, cornices, lanterns and quays"></canvas>
+<div class="pair">
+<canvas width="620" height="620" id="map" aria-label="Site plan. Rust marks pavilions visible in the chosen view."></canvas>
+<div><output id="count" aria-live="polite"></output><strong>houses clear the visibility test</strong>
+<p>Rust marks these houses in plan. The circle is the Atrium. The camera sits on its north edge at radius 30 m. Try walking the view from 0° to 25°, then switch floors.</p>
+<p>At bridge height, 7 pass straight ahead and 12 at 25°. At the upper opening, 60 pass straight ahead. The two views need each other. A tall room viewed from below can hide a hundred behind it.</p></div></div>
+<figcaption>03 &nbsp; Interactive occlusion study. A 100° horizontal perspective with a lowered framing window, 1,000 × 470 samples, 190 m centre cutoff and ≥64 surviving pixels per site after depth ordering. The test includes the quay, body, cornice and a conservative box around the lantern. It excludes rails, openings, atmospheric contrast, the Atrium behind the eye and bridges. This is a geometric estimate. A final GPU ID pass must confirm it.</figcaption>
+</figure>
+<h3>Set out the plan</h3>
+<p>Use the existing rotated <code>onAxis</code> basis. For each cardinal wing use local coordinates (t across, r outward). Rotate the following plan four times. The 58 m Atrium retains its actual 29.5 m outer radius. Longitudinal rows use r = 48 + 22n + 6 floor(n/3), starting at n = 0. Every third interval opens up into a wider cross canal.</p>
+<table><tr><th>Radius</th><th>Transverse centres in metres, per wing</th></tr>
+<tr><td>48 m</td><td>−15, +15. Twin gatehouses leave a 10.8 m clear channel between caps.</td></tr>
+<tr><td>70 m</td><td>−44, −22, 0, +22, +44. The central door is the first long view.</td></tr>
+<tr><td>92 m</td><td>−55, −33, −11, +11, +33, +55. Six more roofs complete the first district. The four wings have 52 sites so far.</td></tr>
+<tr><td>120 m</td><td>−88 to +88 in 22 m increments. Nine per wing. The first four rows total 88 sites.</td></tr>
+<tr><td>Beyond</td><td>For n ≥ 1 take j from −n−1 to n+1−b, b = (n+1) mod 2. Use t = 22j + 11b. This defines a repeatable stagger without random placement or accumulated drift.</td></tr></table>
+<p>The typical 22 m pitch leaves 8 m between walls and 2.8 m between quays. Every third canal has 8.8 m between caps. The smallest r − |t| is 26 m. For 19.2 m square caps the open diagonal width is therefore at least √2 × (26 − 19.2) = 9.62 m, widening outward. Keep all four diagonals free of cross-wing bridges, signs and art. Protect those black cuts of uninterrupted water.</p>
+<p>Take a 3.6 m-wide ceremonial spine from r = 29.5 to the central quay at 60.4. At r = 39.7, give it two 2.6 m side branches landing on the front walks of the twins. Continue to the central house or take either branch without entering a room. Lay 1.1 m transverse slabs and a continuous bronze line on the return edge. From the central quay, split around the building and reconnect via the next stagger. Link neighbours within a row with one 2.4 m span per gap, except at the first fork. Connect staggered rows with straight 2.4 m spans at the midpoint of overlapping cap edges for pairs separated laterally by ≤11 m. At the first fork keep the spine and use only the outer links from ±15 to ±22. End bays join via the crosswalk. Merge intersecting deck polygons before triangulating. No duplicated rails or routes over bare water.</p>
+<p>From eye height, reveal the density in motion. From height, let the visitor count it. Open the existing +24.25 m gallery at the cardinal bays by cutting a broad viewing loggia through the recessed outer wall. Extend the floor to r = 31.5 m and give it a slim guard. Repeat the opening at +17.5 m for an optional intermediate lift stop. A lift beside the directory and a direct accessible view control serve the upper walk. Keep the ground-level first view intact. Do not promise sixty legible roofs through one ground-floor door. The number drops with a narrow phone field of view.</p>
+<h3>Addresses and occupancy</h3>
+<p>Keep <code>labyrinth.ts</code> as the source of stable identities and exhibition order. Add a physical site graph keyed by (wing, row, slot), with an explicit door, quay polygon and bridge endpoints per site. First port the four named destinations to the central houses at 70 m. Direct the first three commissions to the adjacent gatehouses. Resolve duplicate north fallback aliases with a site key. Separate the URL of a work from the route by which it was reached. Replace <code>atGate</code> assumptions about a two-tile hub jump, <code>span</code>, <code>atrium.ts</code> handoff and the React navigation callback with edge records. Leave chronological browsing intact.</p>
+<p>Every built site gets an address. Keep occupied sites ahead of the walker. Fill gaps with visitable study rooms by deterministic reserved indices or a single well-hung work from the collection, clearly labelled as a study. Preserve the south numbered sequence and existing deep links by storing the physical site separately. Do not mint fake daily shows. A one-work study needs a valid sparse layout, not five placeholders. A visibly accessible door must always resolve.</p>
+<h3>Shore v2</h3>
+<table><tr><th>Viewer distance</th><th>Frame cost to aim for</th></tr>
+<tr><td>0–38 m</td><td>Up to six full shells, ≤12k triangles each. Model real returns, block bevels, fin depth and metal. One live room, one prefetched proxy. If two entrances are equally near, choose the one the visitor can actually approach.</td></tr>
+<tr><td>38–95 m</td><td>≤1,400 triangles per building. Retain silhouette, mouth, projected hood, plinth and dark throat. Bake the joints, ribs and contact shadows. Reuse a small array of room preview materials behind real cheeks.</td></tr>
+<tr><td>95–190 m</td><td>≤160 triangles each. Closed mass, shadow wedge, roof blade and dark base. No text, normal maps, alpha cards or active rooms. Reduce even further in the mirror. Match all silhouettes through swaps.</td></tr></table>
+<p>Use 4 × 4 spatial cells for CPU frustum tests and compact visible matrices into a few batches per LOD and pass. Keep separate lists for the reflected camera. Use 5 m hysteresis, conservative bounds, a low-frequency rebuild on cell changes and dirty instance ranges. Aim for ≤18 exterior draws for houses and spans per view. Measure overdraw, including water, before adding detail. Remove the per-site diagonal <code>Chamber(exteriorOnly)</code> path.</p>
+<p>Keep the near graph small. Growing <code>WIDTH</code> grows the pavement shader’s uniform arrays quadratically and still assumes a regular grid. Replace cell-derived roads with instanced span decks and supports. Drive nearby water contact from a small local mask rasterized from actual quay and bridge footprints on rebase. Keep the sky centred on each active camera with far-depth output. The current 94 m sphere, 320 m plane and water fade ending at 134 m need coordination. Use a camera-following ocean extending ≥260 m each way, a 300 m exterior far plane and consistent haze for roofs, reflection and sea. Start with 1 − exp(−0.009 max(d−42,0)), then fade the last skyline into horizon color from 170 to 195 m. Tune in motion. Count the visible silhouettes again after fog.</p>
+</section>
+<section id="curation"><small>05 &nbsp; / &nbsp; Curator v2</small><h2>Commission an encounter.</h2>
+<p class="lead">The museum has a habit of putting the most interesting event in the label. Make something happen to the visitor’s view before they have read a word.</p>
+<p>The opening collection and the daily publisher have different problems. <code>server/opening.ts</code> and <code>server/series.ts</code> are authored catalogues. Rewriting the generator leaves them intact. In the opening records a collar turns into a cloud, a stone floats over a feather, a cloud is tied with rope. Different media keep delivering the same quick riddle. The anecdote and the reverse supply a second and third punchline. At identical hanging heights, every object competes for the same few seconds. This is a judgement of the catalogue and installation system, not a claim that every image fails technically.</p>
+<p>In daily production, seven days in eight ask for a solo cycle. Its 17-studio rotation already tries to vary medium. There is a linocut slot and no explicit recurring woodcut order. The deeper bias comes from the shared palette, single emblem, repeated hand, image-zero reference for every companion, obligatory plot twist and flat monograph reproduction. The publisher then forces artist and medium equality and a 3:2 first work. Only 28 recent titles go back into planning. Meanwhile numbered studies have their own adjective–noun generator in <code>shared/rooms.ts</code>. Changing one prompt cannot fix three different sources of repetition.</p>
+<h3>A small commissioning desk</h3>
+<ol>
+<li><strong>Build the record.</strong> Index the last 30 approved shows plus physically adjacent shows across all sources. Track medium family, process, motif, palette, tonal range, composition, dominant contour, room, scale, dominant viewing distance, title syntax, subject and reference lineage. Record digital fabrication separately from the represented material. Keep the approved manifest, actual thumbnails and rejection reasons.</li>
+<li><strong>Write three competing proposals in one text request.</strong> Each names a specific site or process, a claim someone could dispute, a counterexample, a material operation and a visitor action. Require a research note linking a real historical precedent to a decision the show reverses. Verify sources editorially. No invented provenance presented as history. Strip away the copy and ask what a visitor can still discover.</li>
+<li><strong>Allocate the room before ordering assets.</strong> Define the encounter at 20 m, 4 m and 40 cm. Give one work authority, one permission to contradict it and one wall permission to stay empty. Render a greybox from the threshold, the side and the return path. Reject impossible sightlines, blocked movement, insignificant texture resolution or a room that can be swapped without loss.</li>
+<li><strong>Choose a production method per object.</strong> Use independently art-directed images for photographs and painted studies. Use procedural geometry or authored GLBs for casts, reliefs and stone. Give textiles edges, warp, thickness and a back. Construct flat fields from calibrated color and microstructure. Lay out multipart works from one master coordinate system with measured gaps. Keep look references inside explicit related groups only.</li>
+<li><strong>Judge the contact sheet and the room separately.</strong> Check near duplicates with a perceptual hash, low-resolution contour and palette comparisons, then have a critic compare the actual images blind to titles. Flag obvious faux paper grain, decorative hatch, accidental lettering, inconsistent scale, fake frames and impossible continuity. The critic must identify a visible fact and a reason to move. If a viewer needs the label to locate the premise, revise the installation.</li>
+<li><strong>Publish with restraint.</strong> Freeze approved assets by hash. Write the label last, using a visible detail, a measurement or a question. Allow a blank reverse. Keep alt text available independently. A failed commission stays a draft. A scheduled slot can feature an already approved reserve. Never exhaust the paid budget pursuing a weak premise.</li>
+</ol>
+<h3>Rules that run in code</h3>
+<table><tr><th>Constraint</th><th>Proposed opening-season policy</th></tr>
+<tr><td>Medium</td><td>In any eight main exhibitions require at least five dominant families, at most two of one family and at least two spatial commissions. Forbid adjacent repetitions of dominant family or room. Count a triptych once. A solo show can sustain one medium throughout. Use oil or color field, lens photography, photographic contact processes, cast or carved sculpture, glass or metal relief, fibre, drawing and print as explicit families.</td></tr>
+<tr><td>Print bias</td><td>Exclude relief prints for the first twelve new commissions. Then allow at most one relief-led show per rolling twelve, only with a named block, carving and registration problem. Classify woodcut, wood engraving, lino and simulated block texture together for this cap. Flag heavy outline, uniform hatching and carved white marks in an oil or photo for review. Reject a visually disguised repeat even when the label says otherwise.</td></tr>
+<tr><td>Form</td><td>Within six shows require one multipart work, one work smaller than 35 cm and one encounter requiring movement around an object. No consecutive hero works with the same aspect class and dominant compositional device. No repeat of a primary motif within ten. Start the new season with a planned slate and check that each partial window can still meet its quota.</td></tr>
+<tr><td>Titles</td><td>Reject repeated significant word pairs, stock adjective-plus-abstraction combinations and the default “The [noun] of [abstract noun]” construction. Demand a noun, number, place or action specific to this commission. Read the past 30 titles beside it. Change the numbered-study naming function as well.</td></tr>
+<tr><td>Selection</td><td>After the hard checks, score 0–5 each for visual force, specificity, material credibility, use of space and a rewarding second look. Require 21/25 and no category below 3. Have a person sign off on the three flagships. Treat automated scores as triage. If none qualify, commission another proposal within the remaining allowance or take the reserve.</td></tr></table>
+<pre>ShowV2 {
+  version: 2, thesis, counterclaim, research[], room, finish,
+  arrival, returnView, lightPlan, works: WorkV2[1..9]
+}
+WorkV2 {
+  id, role, title, artist, fictional, alt, label?, reverse?,
+  family, process, representation, dimensionsM, mountId, bounds,
+  asset: image | panelSet | glb | procedural | textile,
+  referenceGroup?, fabricationSpec, preview, inspectionAsset
+}</pre>
+<p>This is a schema sketch. Use a Zod discriminated union in <code>shared/museum.ts</code> and <code>server/curator.ts</code>. Validate the mount against a trusted room registry. Each panel needs its own size, UV range and gap. Models need dimensions, orientation, collision and a preview. Procedural pieces select curated recipes with bounded parameters, never arbitrary executable model output. Store legacy plans as v1. Give every object a 2D catalogue fallback and stable accession. Migrate <code>publisher.ts</code>, asset allowlists, archive resume, inspections and next/previous controls before changing counts. Preserve the lease, reservation, settlement and one-outstanding-paid-order behaviour. Budget even rejected previews. Version approval by plan and asset hash so a changed draft cannot reuse an old plate by index.</p>
+</section>
+<section id="opening"><small>06 &nbsp; / &nbsp; Three fictional commissions</small><h2>Open with three completely different verbs.</h2>
+<p>Choose, trespass, carry. Put the first two on opposite sides of the east approach and the third on the first west quay. Keep the Atrium alive as a place of decision. Preserve old addresses in the archive. Launch with a small edited group under a new featured route, independent of publication date.</p>
+<article><small>East, left &nbsp; / &nbsp; Nave &nbsp; / &nbsp; Pale travertine and cast bronze</small>
+<h3>01 &nbsp; Red, Rejected Twice</h3>
+<p class="lead">Which red gets to be called the same red? Three enormous paintings reproduce two rejected industrial color matches and the approved batch between them.</p>
+<p>Give the fictional painter Mara Quill a procurement file for a municipal bus fleet. She scales three paint drawdowns to the height of a house. Turn the commercial source of color in <a href="https://www.moma.org/collection/works/80528">Ellsworth Kelly’s <em>Colors for a Large Wall</em></a> into a dispute about tolerances. Kelly’s many separate units become three fields separated by two raw seams. The bureaucratic decision is almost invisible from the door.</p>
+<p><strong>Batch 18, 18A, 18B.</strong> Three unframed 3.92 × 8.4 m oil-on-linen panels with two 120 mm gaps make exactly 12 m. From the threshold they read as a single red interruption. Left, thin vermilion over a warm ground. Centre, opaque enamel-red laid down with a broad blade. Right, a blue-red glaze over exposed tooth. A clerestory stripe crosses all three on the same diagonal. From the bench the stripe breaks twice. As you walk across it, the apparent match changes.</p>
+<p><strong>Retained sample.</strong> A 24 × 16 cm brushed aluminium plate on a narrow side ledge preserves the approved finish. <strong>Overspray.</strong> A 5.8 × 1.1 m strip of linen hangs on the return wall. Its untouched rectangle is precisely the size of the plate. Most of the long walls stay bare.</p>
+<p>Build the triptych first with authored pigment fields, varied roughness, directional normal detail and grazing-angle highlights. Keep one light exposure. Do not rely on a display reproducing an exact industrial color difference. Surface direction must carry the distinction even in grayscale.</p>
+<blockquote>The middle panel passed inspection. Stand at the left edge of the bench and look at the light on the other two.</blockquote>
+</article>
+<article><small>East, right &nbsp; / &nbsp; Enfilade &nbsp; / &nbsp; Board-cast concrete and oxidised copper</small>
+<h3>02 &nbsp; 11.4 Square Metres Included</h3>
+<p class="lead">A developer, a cleaner and a tenant give incompatible accounts of the same corridor. The disputed strip is exactly as wide as the floor beneath your feet.</p>
+<p>Take the friction between photographs and description in <a href="https://www.moma.org/audio/3396">Martha Rosler’s <em>The Bowery in Two Inadequate Descriptive Systems</em></a> into an argument between a camera, a plan and a body. Stage one fictional building in a consistent 3D model. Capture it twice from surveyed positions. No invented documentary claim.</p>
+<p><strong>Room one · Sales particulars.</strong> Two 2.7 × 2.1 m large-format color photographs made with a level camera. Door trim, radiator and an improbably clean baseboard. A pale floor joint begins under the first picture and runs through the next doorway. The window at the far end of the sequence seems real.</p>
+<p><strong>Room two · Area schedule.</strong> A full-scale 1.2 × 9.5 m cyanotype on cotton occupies the floor along the joint. White arcs describe the swing of doors. Visitors walk across the very space billed as private. In a cabinet, four 18 × 24 cm gelatin silver contact prints record mop wheels and chips in the skirting. Align each chip with the original model.</p>
+<p><strong>Room three · Right of passage.</strong> The distant window is a 2.4 × 3.0 m backlit architectural transparency hung 900 mm off the wall. Behind it is a handle and the reverse image. Turn back. The white door arcs now cut through the photographer’s supposed apartment. Keep the transparency opaque with emissive shading and separate back geometry. Build the plan from vectors so the dimensions survive close inspection.</p>
+<blockquote>The lease includes the blue strip. All four flats have keys to the doors that open onto it.</blockquote>
+</article>
+<article><small>West, left &nbsp; / &nbsp; Sunken court &nbsp; / &nbsp; Basalt and blackened steel</small>
+<h3>03 &nbsp; Two People Carry a Table Upstairs</h3>
+<p class="lead">A solid bronze volume records the space a table needs to turn a corner. The table itself is missing.</p>
+<p>Start from the difference between a room and the solid cast of its empty interior in <a href="https://www.moma.org/collection/works/81833">Rachel Whiteread’s <em>Untitled (Paperbacks)</em></a>. Instead of casting a fixed void, cast a movement. The fictional duo Senda &amp; Orme attempt a turn on a landing. One lift, one pause, one correction becomes the outline of the sculpture.</p>
+<p><strong>Landing B.</strong> Sweep a 2.10 × 0.84 × 0.75 m table through a measured path. Retain the four legs as separate solids through the union. The work stands on the island in black-patinated bronze, inclined toward the entry. From above it looks like a single folded mass. In dark water the legs open into four long slots. From the lower walk the underside is suddenly recognisable as furniture.</p>
+<p><strong>Hand clearance.</strong> Two milky cast-glass reliefs, 0.62 × 0.38 m each, record the gaps between the moving hands and the landing rail. Put them at the turn of the ramp. <strong>Failed turn.</strong> A full-size wool hanging at the exit traces only the points where the first attempt touched plaster. A knot marks the scrape that forced the correction.</p>
+<p>Prototype the sweep offline as a union of sampled component volumes, refine until the slots remain open, decimate and bake curvature. Size-check the result against the 3 × 6 m island. If the chosen trajectory fills the slots, change the trajectory before approving the model. Deliver an indexed GLB, collision hull and light mirror mesh. Use baked scattering for the glass. Keep the pool quiet enough to read the underside.</p>
+<blockquote>One person lifted their end first. Each cut in the ridge marks a second before the other person moved.</blockquote>
+</article>
+<p>A geometric union records position. Incise the ridge separately from the movement score to preserve the timing of the pause.</p>
+</section>
+<section id="build"><small>07 &nbsp; / &nbsp; Tonight</small><h2>Prove the walk to one painting.</h2>
+<p class="lead">The first build is one east fork, one finished threshold and three red panels. The last test of the night is to walk backwards out of the room.</p>
+<table><tr><th>Order</th><th>Work and stop condition</th></tr>
+<tr><td>01 · Baseline</td><td>Put the experiment behind a local route or flag. Record the same desktop and phone paths from the Atrium to a bridge, including postcard and reverse. Capture calls over the whole frame with <code>renderer.info.autoReset=false</code> and one manual reset. Record frame intervals, CPU time, GPU time if supported and texture memory estimates.</td></tr>
+<tr><td>02 · City first</td><td>Add <code>sites.ts</code> and a grey <code>Shore</code> layer. Build the first four rows in all wings and the upper lookout camera. Verify the 52 and 88 site totals, water cuts and branch clearance. Check silhouettes with a flat ID pass and actual phone views. Use the real Atrium as the scale reference.</td></tr>
+<tr><td>03 · One house</td><td>Build <code>vessel.ts</code> and the east fork. Split the dry plaza, bridges, cap and ocean in <code>world.ts</code> and <code>shaders.ts</code>. Add the splayed entrance, outlet stain, lantern and one stone finish. Check contact shadows and actual waterline at dawn and night before batching.</td></tr>
+<tr><td>04 · One fold</td><td>Make <code>portal.ts</code> and <code>rooms/nave.ts</code>. Start with opaque test colors and water reflection off. Route <code>visitor.ts</code> and postcard through the same pass graph. Add the shared sleeve, rectangular picking, local floor and reversible sweep. Require a clean pause at s = 0 and a full turn facing out.</td></tr>
+<tr><td>05 · Ocean</td><td>Extract <code>oceanMirror.ts</code>. Restore the reflection under explicit control. Test looking back through the opening and looking at the opening in water. Budget remote facades and reflected detail separately. Keep the existing route usable until the reverse view passes.</td></tr>
+<tr><td>06 · First commission</td><td>Hand-author the red panels as a v2 fixture, with one inspection asset and two different visible surface responses. Tune the walk, bench and shaft before investing in synthetic images. If time runs short, finish this slice before starting another room.</td></tr>
+<tr><td>07 · Extend after proof</td><td>Build the enfilade and court, then the oculus and cloister. Finish the physical graph, URL adaptation and accessible upper route. Migrate publication and study naming in shadow mode against saved plans, compare contact sheets, then replace the featured lineup. Keep the legacy manifests readable.</td></tr></table>
+<h3>What earns 60 fps</h3>
+<p>Use 16.67 ms as the frame interval. Initial GPU targets at a capped 1920 × 1080 internal resolution are 5 ms for the exterior including sky and water shading, 3 ms for reflection, 4 ms for a live room, 1 ms for masks and 1 ms for final output. That leaves 2.67 ms of headroom. Target ≤5 ms main-thread submission in parallel. Start with the current 768² mirror on desktop and 448² on compact screens. Target one active full room, ≤220 total draws and ≤600k submitted triangles across all passes as provisional limits. These are budgets, not measurements.</p>
+<p>Time repeated 60-second walks after warm-up on named devices. Include a cold arrival separately. Use asynchronous disjoint timer queries when available, discard disjoint results and track p50, p95 and p99 frame times, dropped frames, long uploads and memory growth. Aim for p95 GPU ≤14 ms and stable 60 Hz presentation. Reduce mirror resolution, reflection LOD, fine detail and then pixel ratio if needed. Preserve the door geometry, stencil correctness, art contrast and visible skyline. Precompile variants, upload mips incrementally and release stale generations by key.</p>
+<h3>Release tests</h3>
+<ul>
+<li><code>tests/labyrinth.test.ts</code> currently asserts 64 m hub spans, specific midpoints and six mounts. Retain legacy fixtures. Test the new graph for reciprocal links, a path to the hub, non-overlapping caps, deterministic huge addresses, fork clearance and a physical floor under every route.</li>
+<li>Capture s = −1.21, −0.10, −0.001, 0, +0.001, +0.10 and +1.21 m looking both ways. Include strafing against each jamb, grazing pitch, jump, click-through, rapid reversal, a large movement step, resize and a forced origin shift. Compare projected landmarks within one pixel on either side of a pure rebase.</li>
+<li>Give each domain an impossible diagnostic color behind its walls. Read back an unblended ID target with antialiasing off and require zero forbidden pixels inside and outside the analytic mask, accounting for foreground blockers. Repeat with a camera under the water plane, with a second overlapping test door, and visually inspect antialiased edges on the production path.</li>
+<li>Run <code>npm run typecheck</code>, <code>npm test</code> and <code>npm run test:e2e</code> against the implementation. Include deep links, midnight refresh, old accessions, interrupted generation, delayed materials, shader compilation failure and the postcard path. Keep a before/after clip of the fork and the walk back out.</li>
+</ul>
+</section></main>
+<footer><small>Design study &nbsp; / &nbsp; Hypereal</small><p>The massing study runs locally in this document. The proposed renderer, exhibitions and performance targets are design specifications. No live deployment or generated commissions are assumed.</p></footer>
+<script>
+const W=1000,H=470, f=500/Math.tan(50*Math.PI/180),cy=130;
+function sites(){
+ const a=[];
+ for(let k=0;k<4;k++)for(let n=0;n<10;n++)for(let j=-n-1;j<=n+1-(n+1)%2;j++){
+  const t=22*j+((n+1)%2?11:0)+(n===0?4*Math.sign(j+.5):0),r=48+22*n+6*Math.floor(n/3);
+  const x=[t,r,-t,-r][k],z=[r,-t,-r,t][k];
+  a.push({x,z,k,n,j,id:a.length+1});
+ }
+ return a;
+}
+const city=sites();
+function view(eye,yaw,R=30){
+ const b=yaw*Math.PI/180,s=Math.sin(b),c=Math.cos(b);
+ const buf=new Uint16Array(W*H),shade=new Uint8Array(W*H);
+ const boxes=[];
+ for(const p of city){
+  const d=Math.hypot(p.x,p.z-R);
+  if(d>190)continue;
+  function add(w,l,lo,hi,tone){boxes.push({id:p.id,x:p.x,z:p.z-R,w:w/2,l:l/2,lo,hi,tone,d})}
+  add(19.2,19.2,-.65,0,0);add(14,14,0,6.4,1);add(16,16,6.4,7.1,2);
+  if(p.k%2)add(4,10,7.1,9.2,3);else add(10,4,7.1,9.2,3);
+ }
+ for(let i=0;i<W;i++){
+  const u=(i+.5-W/2)/f,dx=s+c*u,dz=c-s*u, spans=[];
+  for(const q of boxes){
+   const a=(q.x-q.w)/(dx||1e-9),b=(q.x+q.w)/(dx||1e-9),m=(q.z-q.l)/(dz||1e-9),n=(q.z+q.l)/(dz||1e-9);
+   const near=Math.max(.05,Math.min(a,b),Math.min(m,n)),far=Math.min(Math.max(a,b),Math.max(m,n));
+   if(far<=near)continue;
+   const top=Math.max(0,Math.round(cy+f*(eye-q.hi)/(eye>q.hi?far:near)));
+   const end=Math.min(H,Math.round(cy+f*(eye-q.lo)/(eye>q.lo?near:far)));
+   spans.push({near,top,end,q,side:Math.min(a,b)>Math.min(m,n)});
+  }
+  spans.sort((a,b)=>b.near-a.near);
+  for(const {top,end,q,side,near} of spans)for(let y=top;y<end;y++){
+   const ix=y*W+i;
+   buf[ix]=q.id;
+   shade[ix]=Math.min(245,Math.round([42,side?85:128,65,159][q.tone]+(y<cy+f*(eye-q.hi)/near?32:0)+q.d*.37));
+  }
+ }
+ const count=new Map();
+ for(const id of buf)if(id)count.set(id,(count.get(id)||0)+1);
+ const visible=new Set([...count].filter(a=>a[1]>=64).map(a=>a[0]));
+ return {buf,shade,visible,count};
+}
+const el=id=>document.getElementById(id);
+let eye=1.72;
+function draw(){
+ const yaw=Number(el('yaw').value),v=view(eye,yaw);
+ el('angle').value=yaw+'°'; el('count').textContent=v.visible.size;
+ const ctx=el('projection').getContext('2d'),img=ctx.createImageData(W,H);
+ for(let i=0;i<W*H;i++){
+  const l=v.shade[i],y=Math.floor(i/W),p=i*4;
+  const col=v.buf[i]?[l+10,l+3,l-11]:y<cy?[219,223,210]:[142,174,171];
+  img.data[p]=col[0];img.data[p+1]=col[1];img.data[p+2]=col[2];img.data[p+3]=255
+ }
+ ctx.putImageData(img,0,0);
+ const m=el('map').getContext('2d');m.resetTransform();m.fillStyle='#dbe2d9';m.fillRect(0,0,620,620);m.translate(310,310);m.scale(1.31,-1.31);
+ m.fillStyle='#233d3c';m.beginPath();m.arc(0,0,29.5,0,Math.PI*2);m.fill();
+ for(let i=0;i<4;i++){m.fillRect(-1.8,29,3.6,32);m.fillRect(-6,38.4,12,2.6);m.rotate(Math.PI/2)}
+ for(const p of city){
+ m.fillStyle='#bfcac1';m.fillRect(p.x-9.6,p.z-9.6,19.2,19.2);
+ m.fillStyle=v.visible.has(p.id)?'#a23419':'#758c87';m.fillRect(p.x-7,p.z-7,14,14);
+ }
+ m.strokeStyle='#a23419';m.lineWidth=1;m.setLineDash([3,3]);
+ for(const angle of [yaw-50,yaw+50]){
+ const a=angle*Math.PI/180;m.beginPath();m.moveTo(0,30);m.lineTo(190*Math.sin(a),30+190*Math.cos(a));m.stroke()
+ }
+ m.setLineDash([]);m.fillStyle='#a23419';m.beginPath();m.arc(0,30,4,0,Math.PI*2);m.fill();
+}
+el('yaw').oninput=draw;
+document.querySelectorAll('button[data-h]').forEach(b=>b.onclick=()=>{
+ eye=Number(b.dataset.h);
+ document.querySelectorAll('button[data-h]').forEach(e=>e.setAttribute('aria-pressed',String(e===b)));draw();
+});
+draw();
+</script></html>

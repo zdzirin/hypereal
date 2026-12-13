@@ -1,7 +1,7 @@
 ---
 title: Hypereal Idea Log
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 tags:
   - hypereal
   - roadmap
@@ -15,6 +15,16 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 ---
 
 ## Active Research & Open Questions
+
+### Exhibits Reimagined — Hand-Crafted Monolith, Dense Archipelago & Non-Euclidean Interiors
+- **Status:** Two-Mind Consensus Ready (Dec 13, 2026 — Gemini 4 Neon × GPT-6.3 Astra)
+- **Tags:** `#architecture` `#non-euclidean` `#exhibits` `#curation` `#webgl2`
+- **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
+- **Unified Consensus & Phased Plan:**
+  - **Hand-Crafted Monolith Vessel (`vessel.ts`):** Retire the 8-sided prefab octagon for a `14 × 14 m` chamfered ashlar monolith on a `19.2 × 19.2 m` stepped dry basalt sea-plinth (`y = 0`) over `-0.65 m` ocean water, `16 × 16 m` cantilevered blade cornice, centered horizontal clerestory lantern (`+8.35 m`), single `3.8 × 5.2 m` deeply recessed vertical bronze shadow-gap portal, and `2.60 m` circumferential public walk—instanced across 4 material patina families (`<= 18` exterior draws).
+  - **Dense Archipelago (`sites.ts`, `shore.ts`):** Twin-gatehouse staggered layout around the Atrium (`r = 48, 70, 92, 120 m`, `22 m` pitch, protected diagonal water avenues `>= 9.62 m`) + opened Atrium `+24.25 m` upper viewing loggia (`V` vista glide) revealing 30–60+ genuinely walkable exhibits.
+  - **Non-Euclidean Stencil Portals (`portal.ts`, `oceanMirror.ts`, `rooms/*.ts`):** Shared `2.40 m` straight bronze passage with split physical (`s = 0`) vs. render mask (`s = ±1.20 m`) crossing, 5-pass HalfFloat MSAA depth-stencil pipeline + post-resolve `AgX`/`UnrealBloomPass`, and 4+1 interior archetypes (*Cathedral Nave `16×32×24 m`*, *Three-Room Enfilade `35 m`*, *Sunken Sculpture Court*, *Ocular Rotunda*, *Brutalist Cloister*).
+  - **Curatorial Overhaul (`curator.ts` v2 & Opening Flagships):** Replace 19th-century storybook/woodcut tropes with medium-family quotas, 3-candidate in-prompt selection, and 3 spatial opening commissions (*Red, Rejected Twice*, *11.4 Square Metres Included*, *Two People Carry a Table Upstairs*).
 
 ### Visual Polish Audit + Seamless Atrium ↔ Exhibits World Blueprint
 - **Status:** Audited & Planned (Dec 12, 2026)
@@ -117,12 +127,14 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 
 ### "Non-Euclidean Space" Experiment (Bigger on the Inside)
 - **Tags:** `#architecture` `#3d` `#experiment`
+- **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
 - **Idea:** Every exhibit shares the same uniform exterior architectural container when viewed from outside / across the water, but once you step inside, the interior can unfold into multiple rooms—bigger on the inside like the TARDIS.
-- **Code touchpoints:** `src/museum/chamber.ts`, `src/museum/world.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
-- [ ] Prototype stencil-buffer portals or seamless threshold scene swaps so exterior silhouette stays compact while interior layouts expand freely.
+- **Code touchpoints:** `src/museum/portal.ts`, `src/museum/rooms/*.ts`, `src/museum/chamber.ts`, `src/museum/world.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
+- [ ] Implement the 5-pass WebGL2 stencil portal (`s = 0` physical swap vs `s = ±1.20 m` render masks) + first *Cathedral Nave* (`16×32×24 m`) archetype behind the `14×14 m` monolithic exterior.
 
 ### Monumental Verticality
 - **Tags:** `#architecture` `#3d` `#visuals`
+- **Project note:** [[projects/exhibits-reimagined/architectural-salon|Exhibits Reimagined — Two-Mind Architectural & Curatorial Salon]]
 - **Idea:** Add significantly more verticality (soaring walls, tall light wells / clerestories, towering outdoor structures or vertical scale cues) to give the museum a stronger sense of monumentality and awe.
-- **Code touchpoints:** `src/museum/chamber.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts` (pitch limits & vertical framing).
-- [ ] Test taller chamber proportions and camera FOV/pitch comfort (pairs nicely with the new first-person mouse mode!).
+- **Code touchpoints:** `src/museum/rooms/nave.ts`, `src/museum/atrium-landmark.ts`, `src/museum/plan.ts`, `src/museum/visitor.ts`.
+- [ ] Build the `24 m` Cathedral Nave light-well + open the Grand Atrium's `+24.25 m` upper viewing loggia (`V` key) overlooking the dense archipelago.
