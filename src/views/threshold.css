@@ -60,6 +60,31 @@
     linear-gradient(rgb(var(--veil) / 0.86), transparent 18%);
   transition: opacity 0.5s;
 }
+[data-theme='light'] .panorama::after {
+  background:
+    linear-gradient(0deg, #05090ddd, transparent 19%),
+    radial-gradient(
+      ellipse 51% 49% at 0 41%,
+      rgb(var(--veil) / 0.98),
+      rgb(var(--veil) / 0.74) 55%,
+      transparent
+    ),
+    linear-gradient(
+      rgb(var(--veil) / 0.96),
+      rgb(var(--veil) / 0.86) 8%,
+      rgb(var(--veil) / 0.46) 16%,
+      transparent 28%
+    );
+}
+[data-theme='light'] .masthead-home {
+  color: #161512;
+}
+[data-theme='light'] .masthead-home .top-links a {
+  opacity: 0.94;
+}
+[data-theme='light'] .masthead-home :is(.wordmark, .top-links a, .utilities) {
+  text-shadow: 0 1px 12px rgb(248 247 241 / 0.9);
+}
 .atrium-title {
   display: flex;
   align-items: center;

@@ -18,7 +18,7 @@ import {
   onAxis,
   type Pose,
 } from './plan'
-import { floorShader, skyFragment, skyVertex } from './shaders'
+import { floorShader, mistUniforms, skyFragment, skyVertex, trimFragment, trimVertex } from './shaders'
 import { fabricMaterial, prepareFabric } from './silk'
 import { paintedMaterial } from './tides'
 
@@ -155,7 +155,7 @@ export class World {
     this.scene.background = this.voidSky.background
     this.sky()
     this.floor = this.pavement()
-    this.shore = this.own(new Shore(this.scene))
+    this.shore = this.own(new Shore(this.scene, this.voidSky.uniforms))
     this.atrium = this.own(new AtriumLandmark(this.update))
     this.atrium.root.rotation.y = -OCTANT
     this.atrium.root.visible = false
@@ -197,6 +197,7 @@ export class World {
           stone: this.stone,
           light: false,
           gates: tile.gates,
+          sky: this.voidSky.uniforms,
           update: this.update,
           lowRes: !near,
           compact: this.compact,
@@ -413,7 +414,7 @@ export class World {
 
   private pavement() {
     const size = window.innerWidth < 750 ? 448 : 768
-    const g = this.own(new T.PlaneGeometry(172, 172))
+    const g = this.own(new T.PlaneGeometry(320, 320))
     const floor = this.own(
       new Reflector(g, {
         shader: floorShader,
@@ -533,10 +534,48 @@ export class World {
   }
 
   private vista() {
-    // The entrance sculpture is the museum's four ellipses, seen edge-on
-    // from across the building and at full scale on the way out.
+    // Frame the entrance causeway from open water off to the side so the
+    // walkway back to the Grand Atrium stays completely unobstructed.
     this.scene.add(this.entry)
     this.entry.rotation.y = -OCTANT
+    const monument = new T.Group()
+    monument.position.set(-5.8, 0, -1.8)
+    monument.rotation.y = 0.24
+    this.entry.add(monument)
+    const plinth = this.own(new T.BoxGeometry(4.76, 0.96, 1.96))
+    const plinthLip = this.own(new T.BoxGeometry(4.8, 0.024, 2.0))
+    const plinthCap = this.own(new T.BoxGeometry(4.84, 0.06, 2.04))
+    const basalt = this.own(
+      new T.ShaderMaterial({
+        vertexShader: trimVertex,
+        fragmentShader: trimFragment,
+        uniforms: {
+          uColor: { value: new T.Vector3(0.11, 0.12, 0.13) },
+          uKind: { value: 0 },
+          day: { value: 0 },
+          ...mistUniforms(this.voidSky.uniforms),
+        },
+      }),
+    )
+    const collar = this.own(
+      new T.ShaderMaterial({
+        vertexShader: trimVertex,
+        fragmentShader: trimFragment,
+        uniforms: {
+          uColor: { value: new T.Vector3(0.68, 0.54, 0.34) },
+          uKind: { value: 1 },
+          day: { value: 0 },
+          ...mistUniforms(this.voidSky.uniforms),
+        },
+      }),
+    )
+    const base = new T.Mesh(plinth, basalt)
+    base.position.y = -0.22
+    const lip = new T.Mesh(plinthLip, collar)
+    lip.position.y = 0.27
+    const cap = new T.Mesh(plinthCap, basalt)
+    cap.position.y = 0.31
+    monument.add(base, lip, cap)
     const band = this.own(new T.TorusGeometry(1.5, 0.037, 12, 112))
     const brass = this.own(
       new T.ShaderMaterial({
@@ -553,8 +592,8 @@ export class World {
     for (let i = 0; i < 4; i++) {
       const hoop = new T.Mesh(band, brass)
       hoop.scale.set(1, 1.5, 1)
-      hoop.position.set(0.62 * (i - 1.5), 2.23, 0.25 * i)
-      this.entry.add(hoop)
+      hoop.position.set(0.62 * (i - 1.5), 2.51, 0.25 * i)
+      monument.add(hoop)
     }
   }
 

@@ -2,7 +2,16 @@ import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import * as shaders from './atrium-materials'
-import { Batch, Rotunda, directory, doors, northLintel, radial, tree } from './atrium-landmark'
+import {
+  Batch,
+  Rotunda,
+  directory,
+  doors,
+  northLintel,
+  radial,
+  tree,
+  wellRadius,
+} from './atrium-landmark'
 import { VoidSky } from './voidSky'
 import { skyFragment, skyVertex } from './shaders'
 import { fabricMaterial, prepareFabric } from './silk'
@@ -110,7 +119,7 @@ function openingPavilion() {
     )
     g.quad(radial(u, APOTHEM, h), radial(v, APOTHEM, h), new V(0, h, 0), new V(0, h, 0), 3)
   }
-  return g.build()
+  return g.build(PI / 5, 1)
 }
 
 const outer = 25.42,
@@ -119,7 +128,10 @@ const outer = 25.42,
 const walkable = (v: T.Vector3) =>
   (v.length() <= outer + 0.001 && (Math.abs(v.x) <= bridge || v.length() >= pool - 0.001)) ||
   (v.z <= -25 && v.z >= -handoff && Math.abs(v.x) <= 1.08)
-const obstacles = [tree, directory]
+const obstacles = [
+  { center: tree, radius: wellRadius },
+  { center: directory, radius: 0.64 },
+]
 function constrain(next: T.Vector3, prev: T.Vector3) {
   if (next.z < -25 && (Math.abs(next.x) <= 1.08 || prev.z < -outer)) {
     next.x = clamp(next.x, -1.08, 1.08)
@@ -129,8 +141,8 @@ function constrain(next: T.Vector3, prev: T.Vector3) {
     if (Math.abs(prev.x) <= bridge && Math.abs(prev.z) < pool) next.x = clamp(next.x, -bridge, bridge)
     else next.setLength(pool)
   }
-  for (const obj of obstacles) {
-    if (next.distanceTo(obj) < 0.64) next.sub(obj).setLength(0.64).add(obj)
+  for (const { center, radius } of obstacles) {
+    if (next.distanceTo(center) < radius) next.sub(center).setLength(radius).add(center)
   }
   if (!walkable(next)) next.copy(prev)
 }
@@ -145,8 +157,9 @@ function pathTo(start: T.Vector3, end: T.Vector3) {
   const visible = (a: T.Vector3, b: T.Vector3) => {
     segment.set(a, b)
     if (Math.min(a.z, b.z) < -outer && Math.abs(a.x - b.x) > 1.08) return false
-    for (const o of obstacles)
-      if (segment.closestPointToPoint(o, true, point).distanceTo(o) < 0.63) return false
+    for (const { center, radius } of obstacles)
+      if (segment.closestPointToPoint(center, true, point).distanceTo(center) < radius - 0.01)
+        return false
     // The excluded area is the part of the disk on either side of the strip.
     // Test the closest point and the two intersections with the strip edges.
     segment.closestPointToPoint(new V(), true, point)
@@ -342,7 +355,9 @@ export class Atrium {
       return this.own(map)
     }
     const loadSky = async () => {
-      const skyMap = await new T.TextureLoader().loadAsync('/architecture/atrium-sky.webp').catch(() => undefined)
+      const skyMap = await new T.TextureLoader()
+        .loadAsync('/architecture/atrium-sky.webp')
+        .catch(() => undefined)
       if (!skyMap) return
       try {
         await (skyMap.image as HTMLImageElement).decode()

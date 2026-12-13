@@ -16,6 +16,15 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 
 ## Active Research & Open Questions
 
+### Visual Polish Audit + Seamless Atrium ↔ Exhibits World Blueprint
+- **Status:** Audited & Planned (Dec 12, 2026)
+- **Tags:** `#art-direction` `#rendering` `#architecture` `#atrium` `#spatial-layout`
+- **Project note:** [[projects/visual-audit-and-seamless-world|Visual Audit & Seamless Atrium-to-Exhibit Architecture]]
+- **Key findings from live 12-view Chrome walkthrough:**
+  - Fix the 5 visible grey cylinder caps inside the Atrium oculus (`atrium-landmark.ts` / `atrium-materials.ts`), floating distant pavilions past `63m` (`shaders.ts`), flat `dFdx/dFdy` normals, and unlit `MeshBasicMaterial` trim/ceiling beams/frames (`chamber.ts`).
+  - Add HDR `AgXToneMapping` + subtle selective `UnrealBloomPass` + horizon distance haze + doorway/baseboard/light-mode header contrast fixes.
+  - Unify `Atrium` and `Visitor`/`World` into one persistent WebGL `<canvas>` (`MuseumStage`) at `App.tsx` root and replace the 1D spiral (`labyrinth.ts`) with a **4-Wing Cardinal Cruciform Hub** (North: Today/Forward Daily · East: Opening/Permanent · West: Past/Backwards Archive · South: Infinite `r0…∞`).
+
 ### Image Model Comparison: Midjourney 9 vs Nano Banana 3
 - **Status:** Closed (sticking with `google/gemini-nano-banana-3`)
 - **Tags:** `#generation` `#art-direction` `#models` `#decided`

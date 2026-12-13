@@ -1,3 +1,5 @@
+import * as T from 'three'
+
 // Work in display colours for the hand-graded materials, then return to linear light
 // before the renderer writes to either the reflection buffer or the screen.
 const output = /* glsl */ `
@@ -45,16 +47,87 @@ const noise = /* glsl */ `
   }
 `
 
-// The reflected sky and the water beyond the reflection buffer use the same
-// direction field. Measure the pixel footprint before wrapping into atlas cells.
-const voidSky = /* glsl */ `
-  uniform sampler2D glyphs;
-  uniform float time;
+export const grading = /* glsl */ `
+  vec3 gradeHighlight(vec3 c) {
+    float l = max(c.r, max(c.g, c.b));
+    if (l <= .78) return c;
+    float shoulder = .78 + .22 * (1. - exp(-(l - .78) / .22));
+    return c * (shoulder / l);
+  }
+`
+
+export const horizonUniforms = /* glsl */ `
   uniform float voidLight;
   uniform vec3 voidHorizon;
   uniform sampler2D skyA, skyB;
   uniform float hasSkyA, hasSkyB, bridgeMix;
   uniform vec2 bridgeDir;
+`
+
+export type MistUniforms = {
+  voidLight: T.IUniform<number>
+  voidHorizon: T.IUniform<T.Color>
+  skyA: T.IUniform<T.Texture | null>
+  skyB: T.IUniform<T.Texture | null>
+  hasSkyA: T.IUniform<number>
+  hasSkyB: T.IUniform<number>
+  bridgeMix: T.IUniform<number>
+  bridgeDir: T.IUniform<T.Vector2>
+}
+
+export function mistUniforms(sky?: Partial<MistUniforms>) {
+  return {
+    voidLight: sky?.voidLight ?? { value: 0 },
+    voidHorizon: sky?.voidHorizon ?? { value: new T.Color(0x0e1412) },
+    skyA: sky?.skyA ?? { value: null },
+    skyB: sky?.skyB ?? { value: null },
+    hasSkyA: sky?.hasSkyA ?? { value: 0 },
+    hasSkyB: sky?.hasSkyB ?? { value: 0 },
+    bridgeMix: sky?.bridgeMix ?? { value: 0 },
+    bridgeDir: sky?.bridgeDir ?? { value: new T.Vector2() },
+    hasMist: { value: sky ? 1 : 0 },
+  }
+}
+
+export const horizonFog = /* glsl */ `
+  const float horizonTau = 6.2831853;
+  float mistFactor(float d) {
+    return 1. - exp(-max(0., d - 34.) * .018);
+  }
+  vec3 horizonMist(vec3 dir) {
+    vec2 xz = dir.xz;
+    float len = length(xz);
+    float u = len > .00001 ? fract(atan(xz.x, -xz.y) / horizonTau + .5) : .5;
+    vec3 mistA = voidHorizon;
+    if (hasSkyA > .5) {
+      vec3 sA = (texture2D(skyA, vec2(u - .03, .355)).rgb
+               + texture2D(skyA, vec2(u, .355)).rgb
+               + texture2D(skyA, vec2(u + .03, .355)).rgb) / 3.;
+      mistA = mix(voidHorizon, sA, hasSkyA);
+    }
+    vec3 mistB = mistA;
+    if (hasSkyB > .5) {
+      vec3 sB = (texture2D(skyB, vec2(u - .03, .355)).rgb
+               + texture2D(skyB, vec2(u, .355)).rgb
+               + texture2D(skyB, vec2(u + .03, .355)).rgb) / 3.;
+      mistB = mix(voidHorizon, sB, hasSkyB);
+    }
+    float t = smoothstep(.06, .94, bridgeMix);
+    if (t > 0. && t < 1. && len > .00001) {
+      float ahead = dot(xz / len, bridgeDir);
+      t = clamp(t + .35 * ahead * smoothstep(0., .42, min(bridgeMix, 1. - bridgeMix)), 0., 1.);
+    }
+    return mix(mistA, mistB, t);
+  }
+`
+
+// The reflected sky and the water beyond the reflection buffer use the same
+// direction field. Measure the pixel footprint before wrapping into atlas cells.
+const voidSky = /* glsl */ `
+  ${horizonUniforms}
+  ${horizonFog}
+  uniform sampler2D glyphs;
+  uniform float time;
   const float tau = 6.2831853;
   const float rowsPerRad = 86.5 / 1.5707963;
 
@@ -68,7 +141,7 @@ const voidSky = /* glsl */ `
     if (d.y <= 0.) return voidHorizon;
     float mist = sin(dot(d,vec3(4.,6.,-3.)) + .044*time)
                * cos(dot(d,vec3(2.,-5.,7.)) - .031*time);
-    vec3 zenith = mix(vec3(3.,5.,5.), vec3(244.,247.,246.), voidLight) / 255.;
+    vec3 zenith = mix(vec3(3.,5.,5.), vec3(222.,228.,226.), voidLight) / 255.;
     vec3 sky = mix(voidHorizon,zenith,1.-(1.-d.y)*(1.-d.y));
     sky += .010 * mist * smoothstep(0.,.13,d.y);
 
@@ -125,15 +198,21 @@ const voidSky = /* glsl */ `
 
   vec3 atmosphere(sampler2D panorama, vec2 uv) {
     // Ocean occupies the lower third of the source. Start just above the
-    // waterline and lose longitude gradually in a single, uniform polar cap.
+    // waterline and dissolve radial longitude compression smoothly before the zenith.
     vec2 st = vec2(uv.x, .34 + .66*uv.y);
     vec3 rgb = textureLod(panorama,st,0.).rgb;
-    if (uv.y > .71) {
-      vec3 cap = textureLod(panorama,vec2(.125,1.),0.).rgb
-               + textureLod(panorama,vec2(.375,1.),0.).rgb
-               + textureLod(panorama,vec2(.625,1.),0.).rgb
-               + textureLod(panorama,vec2(.875,1.),0.).rgb;
-      rgb = mix(rgb,cap*.25,smoothstep(.71,.96,uv.y));
+    float dy = sin(clamp(uv.y,0.,1.)*1.5707963);
+    if (dy > .48) {
+      vec3 cap = (textureLod(panorama,vec2(.125,.97),0.).rgb
+               + textureLod(panorama,vec2(.375,.97),0.).rgb
+               + textureLod(panorama,vec2(.625,.97),0.).rgb
+               + textureLod(panorama,vec2(.875,.97),0.).rgb) * .65
+               + (textureLod(panorama,vec2(.0,.89),0.).rgb
+               + textureLod(panorama,vec2(.25,.89),0.).rgb
+               + textureLod(panorama,vec2(.5,.89),0.).rgb
+               + textureLod(panorama,vec2(.75,.89),0.).rgb) * .35;
+      float t = smoothstep(.48,.96,dy);
+      rgb = mix(rgb,cap*.25,t*t*(3.-2.*t));
     }
     return rgb;
   }
@@ -205,14 +284,16 @@ const voidSky = /* glsl */ `
     if (present == 0.) return voidColor(d,lod,energy);
 
     float cut = aperture(uv,radius,travel);
-    float mask = smoothstep(.03,.14,d.y)*pole;
+    float mask = smoothstep(mix(.08,.04,travel),mix(.19,.14,travel),d.y)*pole;
     float open = mask*(1.-smoothstep(-.5*pixel,.5*pixel,cut));
     float rim = mask*(1.-smoothstep(.65*pixel,1.65*pixel,abs(cut)));
     float flash = 1.-smoothstep(.002,.014,abs(frontier));
     float cover = present*(1.-rift)*(1.-open);
     vec3 color = vec3(0.);
-    if (cover > 0.)
+    if (cover > 0.) {
       color = phase < 0. ? atmosphere(skyA,uv) : atmosphere(skyB,uv);
+      if (d.y < .08) color = mix(horizonMist(d),color,smoothstep(0.,.08,d.y));
+    }
     if (cover < 1.) color = mix(voidColor(d,lod,energy),color,cover);
     vec3 silver = mix(vec3(.78,.88,.83),vec3(.94,.98,.95),voidLight);
     float gleam = max(mix(.16,.13,voidLight)*rim*(1.-rift), .21*flash*(1.-open));
@@ -257,6 +338,10 @@ export const wallFragment = /* glsl */ `
     return pow(max(0., dot(n, H)), power);
   }
   ${noise}
+  ${grading}
+  ${horizonUniforms}
+  uniform float hasMist;
+  ${horizonFog}
   void main(){
     float x=local.x;
     float y=world.y;
@@ -285,7 +370,7 @@ export const wallFragment = /* glsl */ `
       albedo=1.;
     }
     // Corners absorb light. A concealed strip washes the upper wall.
-    float ao=(.6+.4*smoothstep(0.,1.25,side)) * (.65+.35*smoothstep(.0,.72,y));
+    float ao=(.6+.4*smoothstep(0.,1.45,side)) * (.65+.35*smoothstep(.0,.72,y));
     float rim=exp(-max(0.,h-y)*3.1);
     float wash=gaussian((p-vec2(0.,2.55))/vec2(3.8,3.2));
     vec3 cool = mix(tint,vec3(.635,.608,.566),day);
@@ -409,6 +494,10 @@ export const wallFragment = /* glsl */ `
     if(!exterior)result+=vec3(1.,.89,.68)*strength*(1.-smoothstep(-.04,.12,beam-.44*y))*(1.-smoothstep(2.8,5.5,y));
     result *= ao*albedo;
     result+=fleck(gl_FragCoord.xy)*.021;
+    if(exterior && hasMist > .5){
+      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
+    }
+    result=gradeHighlight(result);
     ${output}
   }`
 
@@ -420,6 +509,10 @@ export const portalFragment = /* glsl */ `
   uniform float day;
   uniform float depth;
   ${noise}
+  ${grading}
+  ${horizonUniforms}
+  uniform float hasMist;
+  ${horizonFog}
   void main(){
     float grain=texture2D(stone,vec2(tex.x*3.,tex.y*.24)).r;
     float bounce=pow(abs(local.x)*.394,2.0);
@@ -429,6 +522,111 @@ export const portalFragment = /* glsl */ `
     result*=.69+.46*tex.y+.1*depth;
     result*=.92+(grain-.55)*1.3;
     result+=fleck(gl_FragCoord.xy)*.026;
+    if(hasMist > .5){
+      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
+    }
+    result=gradeHighlight(result);
+    ${output}
+  }`
+
+export const trimVertex = /* glsl */ `
+  varying vec3 world;
+  varying vec3 roomPos;
+  varying vec3 wallN;
+  void main(){
+    wallN=normalize(mat3(modelMatrix)*normal);
+    vec4 w=modelMatrix*vec4(position,1.);
+    world=w.xyz;
+    roomPos=w.xyz-modelMatrix[3].xyz;
+    gl_Position=projectionMatrix*viewMatrix*w;
+  }`
+
+export const trimFragment = /* glsl */ `
+  varying vec3 world;
+  varying vec3 roomPos;
+  varying vec3 wallN;
+  uniform vec3 uColor;
+  uniform float uKind;
+  uniform float day;
+  ${noise}
+  ${grading}
+  ${horizonUniforms}
+  uniform float hasMist;
+  ${horizonFog}
+  void main(){
+    vec3 N=normalize(wallN);
+    if(!gl_FrontFacing) N=-N;
+    vec3 V=normalize(cameraPosition-world);
+    float r=length(roomPos.xz);
+    vec3 skyL=normalize(vec3(-roomPos.x*.25,1.,-roomPos.z*.25));
+    vec3 fillL=normalize(vec3(-roomPos.x,2.5-roomPos.y,-roomPos.z)+vec3(.001));
+    float skyDiff=max(0.,dot(N,skyL));
+    float fillDiff=max(0.,dot(N,fillL));
+    float ndv=max(dot(N,V),0.);
+    float fresnel=pow(1.-ndv,3.);
+    float pool=exp(-r*r*.035);
+    vec3 result=uColor;
+    if(uKind<.5){
+      float grain=sin(world.x*39.+world.z*37.+sin(world.y*17.)*1.6)*.028;
+      float under=max(0.,-N.y)*(.22+.36*pool);
+      float heightAO=.72+.28*smoothstep(0.,.65,roomPos.y);
+      float spec=pow(max(dot(N,normalize(skyL+V)),0.),20.);
+      float shade=(.54+.36*skyDiff+.30*fillDiff+under+.10*pool)*heightAO;
+      result=uColor*(shade+grain)+vec3(.98,.88,.72)*(.036*fresnel+.05*spec)*(.55+.45*day);
+    }else if(uKind<1.5){
+      float brush=sin(atan(roomPos.z,roomPos.x)*180.+world.y*95.)*.035;
+      float arch=mix(1.,.78+.36*smoothstep(.3,4.7,roomPos.y),step(6.5,r)*(1.-abs(N.y)));
+      float spec=pow(max(dot(N,normalize(skyL+V)),0.),26.)*.24+pow(max(dot(N,normalize(fillL+V)),0.),16.)*.16;
+      result=uColor*(.64+.32*(.5+.5*dot(N,skyL))+.28*fillDiff+brush)*arch;
+      result+=vec3(1.,.89,.68)*(spec+.12*pow(1.-ndv,2.4));
+    }else{
+      float glow=1.05-.14*smoothstep(0.,3.4,r);
+      result=uColor*glow;
+    }
+    if(hasMist>.5){
+      result=mix(result,horizonMist(world-cameraPosition),mistFactor(length(cameraPosition.xz-world.xz)));
+    }
+    result=gradeHighlight(result);
+    ${output}
+  }`
+
+export const paintingFragment = /* glsl */ `
+  varying vec2 tex;
+  varying vec3 world;
+  varying vec3 wallN;
+  varying vec3 eyeRay;
+  uniform sampler2D map;
+  uniform float hasMap;
+  uniform float day;
+  uniform vec3 placeholder;
+  uniform vec2 size;
+  uniform float isPlaque;
+  ${grading}
+  void main(){
+    vec3 N=normalize(wallN);
+    if(!gl_FrontFacing) N=-N;
+    vec3 V=normalize(-eyeRay);
+    vec3 result=placeholder;
+    if(hasMap<.5){
+      float weave=sin(tex.x*size.x*150.)*sin(tex.y*size.y*150.)*.018;
+      result+=weave;
+    }else{
+      vec3 art=sRGBTransferOETF(texture2D(map,tex)).rgb;
+      float px=max(fwidth(tex.x*size.x),fwidth(tex.y*size.y));
+      float weave=sin(tex.x*size.x*210.)*sin(tex.y*size.y*210.)*.012*(1.-smoothstep(.005,.022,px));
+      vec2 d=tex-vec2(.5,.58);
+      float spot=.955+.075*exp(-dot(d*vec2(1.25,1.1),d*vec2(1.25,1.1)));
+      vec3 lightTint=mix(vec3(1.015,.995,.965),vec3(1.),day);
+      float edgeX=min(tex.x,1.-tex.x)*size.x;
+      float edgeY=min(tex.y,1.-tex.y)*size.y;
+      float topEdge=(1.-tex.y)*size.y;
+      float rabbet=mix((.85+.15*smoothstep(0.,.028,min(edgeX,edgeY)))*(.90+.10*smoothstep(0.,.045,topEdge)),1.,isPlaque);
+      vec3 trackL=normalize(N*.45+vec3(0.,1.,0.));
+      float grazing=pow(1.-max(dot(N,V),0.),4.5);
+      float sheen=.024*grazing*pow(max(dot(N,normalize(trackL+V)),0.),10.)*(.5+.5*day);
+      result=art*(spot+weave)*lightTint*rabbet+vec3(1.,.95,.86)*sheen;
+    }
+    result=gradeHighlight(result);
     ${output}
   }`
 
@@ -479,6 +677,7 @@ export const floorShader = {
     uniform vec3 floorInlays[6];
     #endif
     ${noise}
+    ${grading}
     ${voidSky}
     // The Reflector camera is below the plane, with its horizontal axis reversed.
     vec2 reflectionOffset(vec3 ray,vec3 V){
@@ -493,14 +692,14 @@ export const floorShader = {
       float crossWave=dot(phase,vec2(-5.,11.))+.86*time+.5*sin(swell);
       float chop=dot(phase,vec2(23.,7.))-1.23*time+.7*sin(crossWave);
       vec2 slope=.043*normalize(vec2(3.,2.))*cos(swell);
-      slope+=.036*normalize(vec2(-5.,11.))*cos(crossWave)*(1.-smoothstep(16.,39.,d));
+      slope+=.036*normalize(vec2(-5.,11.))*cos(crossWave)*(1.-smoothstep(18.,48.,d));
       slope+=.022*normalize(vec2(23.,7.))*cos(chop)*(1.-smoothstep(8.,24.,d));
       // Bias the mip level slightly coarser to keep bright reflection edges stable.
       vec2 fine=vec2(
         texture2D(slate,wave*vec2(3.,8.)+vec2(.011,-.017)*time,.85).r-.29,
         texture2D(stone,wave*vec2(9.,4.)+vec2(-.021,.008)*time,.85).r-.72);
       slope+=fine*.63*(1.-smoothstep(4.,18.,d));
-      slope*=1.-smoothstep(23.,53.,d);
+      slope*=1.-smoothstep(38.,98.,d);
       vec2 tilt=vec2(slope.x+slope.y,slope.y-slope.x)*.70710678+lap;
       return normalize(vec3(tilt.x,1.,tilt.y));
     }
@@ -548,12 +747,9 @@ export const floorShader = {
         water*=.65+.35*smoothstep(0.,1.2,shade);
         float foam=1.-smoothstep(.015,.065,abs(shade-.078-.035*wash));
         water+=vec3(.68,.82,.8)*(.055*lap+.12*foam*contact*(.65+.35*wash));
-        if(d>31.){
-          // Meet the dome at exactly zero elevation before the plane ends.
-          ray.y=abs(ray.y)*(1.-smoothstep(51.,68.,d));
-          vec3 shore=skyDome(normalize(ray));
-          water=mix(water,shore,smoothstep(31.,63.,d));
-        }
+        float farMist=mix(mistFactor(d),1.,smoothstep(96.,134.,d));
+        water=mix(water,horizonMist(world-cameraPosition),farMist);
+        water=gradeHighlight(water);
         gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
         #include <colorspace_fragment>
         return;
@@ -654,6 +850,7 @@ export const floorShader = {
       brass=floorInlays[slot];
       #endif
       result=mix(result,brass,.55*(1.-smoothstep(.001,.006+fwidth(line),line)));
+      result=gradeHighlight(result);
       ${output}
     }`,
 }

@@ -6,6 +6,7 @@ const output = /* glsl */ `
 
 const common = /* glsl */ `
 uniform float time, day, warmth[5];
+uniform vec3 treeOrigin, uplights[3];
 uniform sampler2D concrete, concreteNormal, basalt, basaltNormal, atlas, bark, barkNormal;
 varying vec3 p;
 float hash(vec2 a){
@@ -19,10 +20,17 @@ float line(float x,float width){
 }
 const vec3 sun=vec3(1.,.91,.74);
 const vec3 tungsten=vec3(1.,.68,.36);
+// Preserve display-graded shadows and midtones while rolling off highlight peaks.
+vec3 gradeHighlight(vec3 c){
+  float l=max(c.r,max(c.g,c.b));
+  if(l<=.78) return c;
+  float shoulder=.78+.22*tanh((l-.78)/.36);
+  return c*(shoulder/l);
+}
 `
 
 export const vertex = /* glsl */ `
-varying vec3 p;
+varying vec3 p, N;
 varying vec2 st, surface;
 varying vec3 sight;
 attribute vec2 finish;
@@ -35,6 +43,11 @@ void main(){
   #endif
     vec4(position,1.);
   p=local.xyz;
+  N=
+  #ifdef USE_INSTANCING
+    mat3(instanceMatrix)*
+  #endif
+    normal;
   vec4 world=modelMatrix*local;
   sight=(cameraPosition-world.xyz)*mat3(modelMatrix);
   gl_Position=projectionMatrix*viewMatrix*world;
@@ -56,11 +69,13 @@ export const architecture =
   common +
   relief +
   /* glsl */ `
+varying vec3 N;
 varying vec2 st, surface;
 varying vec3 sight;
 void main(){
   float kind=surface.x, ao=surface.y;
-  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+  vec3 n=length(N)>1e-5?normalize(N):normalize(cross(dFdx(p),dFdy(p)));
+  if(!gl_FrontFacing)n=-n;
   vec2 uv=st;
   vec2 metric=uv/4.8;
   n=detailNormal(n,uv,texture2D(concreteNormal,metric).rgb,.82);
@@ -103,19 +118,34 @@ void main(){
   if(kind>.5 && kind<1.5){ // bronze
     c=vec3(.215,.169,.128)*(.72+day*.4+grain+light*.4)*ao;
     c+=sun*(.24*pow(1.-abs(dot(eye,n)),3.)+.07*max(light,0.));
-  }else if(kind>1.5 && kind<2.5){ // bark (Nano Banana olive bark + AI normal map)
-    vec2 buv=uv*vec2(1.45,.85);
-    vec3 barkTex=texture2D(bark,buv).rgb;
-    vec3 bn=texture2D(barkNormal,buv).rgb*2.-1.;
-    float barkRelief=clamp(1.+bn.x*.42+bn.y*.36,.58,1.42);
-    c=barkTex*(.44+day*.34+max(0.,light+.25)*.46)*barkRelief*ao;
-    c+=sun*.08*max(0.,light)*barkRelief;
+  }else if(kind>1.5 && kind<2.5){
+    c=texture2D(basalt,p.xz*1.8).rgb*(.62+.29*day+.18*light);
+  }else if(kind>2.5 && kind<3.5){
+    vec2 soil=(p-treeOrigin).xz;
+    float d=length(soil);
+    float grit=texture2D(basalt,soil*6.).g+texture2D(concrete,soil*1.65).r;
+    // Small, irregular river stones bedded into the soil. Fade relief at a distance.
+    vec2 bed=mat2(.8,.6,-.6,.8)*soil*vec2(48.,61.);
+    float pebble=0.;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      vec2 cell=floor(bed)+vec2(i,j);
+      float seed=hash(cell+13.);
+      vec2 chip=bed-cell-vec2(hash(cell),hash(cell+5.));
+      float dome=1.-smoothstep(.16,.51,length(chip)+.25*seed);
+      pebble=max(pebble,dome*(.24+hash(cell+9.)+chip.y-.8*chip.x));
+    }
+    pebble*=1.-smoothstep(.4,1.4,fwidth(bed.x));
+    c=vec3(.164,.121,.088)*grit*grit;
+    c+=vec3(.12,.122,.114)*pebble*grit;
+    c*=.66+.34*day;
+    c*=smoothstep(.32,.6,d)*(1.-.75*smoothstep(.72,.816,d));
+    for(int i=0;i<3;i++) c+=tungsten*.36*exp(-18.*distance(soil,uplights[i].xz))*grit;
   }else if(kind>9.5){
     c=texture2D(basalt,p.xz*.26).rgb*(.57+.43*day);
     if(r<17.2 && abs(p.x)>2.6)c*=.36;
-    if(distance(p.xz,vec2(7.15,16.65))<.83)c*=.22;
+    if(distance(p.xz,treeOrigin.xz)<.82)discard;
   }else if(kind>3.5 && kind<4.5){
-    c=tungsten*ao;
+    c=mix(tungsten,vec3(1.,.84,.62),1.-step(.0,p.y))*ao;
   }else if(kind>4.5){
     float selected=warmth[int(kind-4.5)];
     float depth=max(0.,r-26.);
@@ -126,7 +156,8 @@ void main(){
   }
   // Scattered light at the rim of the oculus.
   c+=sun*exp(-.16*length(vec2(r-12.,p.y-57.)))*.27;
-  gl_FragColor=vec4(c+noise*.023,1.);
+  c=gradeHighlight(c+noise*.023);
+  gl_FragColor=vec4(c,1.);
   ${output}
 }`
 
@@ -168,6 +199,8 @@ export const paving = {
     uniform float hasSkyA;
     void main(){
       vec2 x=p.xz;
+      float well=distance(x,treeOrigin.xz);
+      if(well<.82)discard;
       float r=length(x), path=abs(x.x);
       float dist=length(cameraPosition-p);
       vec2 uv=mirror.xy/mirror.w;
@@ -222,41 +255,130 @@ export const paving = {
         glow+=exp(-.47*distance(x,center))*(.32+.4*warmth[i]);
       }
       rock+=tungsten*glow;
-      rock*=1.-.59*exp(-1.35*length(x-vec2(7.15,16.65)))-.62*exp(-2.*length(x-vec2(-5.1,17.8)));
+      rock*=1.-.59*exp(-1.35*well)-.62*exp(-2.*length(x-vec2(-5.1,17.8)));
       rock*=1.-.6*exp(-abs(r-26.)-12.*(.5-bay));
-      rock*=.24+.76*smoothstep(.77,.84,distance(x,vec2(7.15,16.65)));
-      vec3 c=mix(rock,tide,water);
-      gl_FragColor=vec4(c+(hash(gl_FragCoord.xy)-.5)*.018,1.);
+      rock*=.46+.54*smoothstep(.92,1.03,well);
+      vec3 c=gradeHighlight(mix(rock,tide,water)+(hash(gl_FragCoord.xy)-.5)*.018);
+      gl_FragColor=vec4(c,1.);
     }`,
 }
 
+// Tree-local coordinates keep the oculus and well lighting aligned when the
+// entire landmark rotates and translates across the bridge.
+const oliveLight = /* glsl */ `
+const vec3 oculus=vec3(-.34,.86,-.38);
+float lampWash(vec3 pos,vec3 n){
+  float wash=0.;
+  for(int i=0;i<3;i++){
+    vec3 ray=pos-uplights[i];
+    float d2=max(dot(ray,ray),.0001);
+    vec3 dir=ray*inversesqrt(d2);
+    vec3 aim=normalize(vec3(-uplights[i].x,1.18,-uplights[i].z));
+    float cone=smoothstep(.43,.94,dot(dir,aim));
+    wash+=cone*max(.0,.22-.78*dot(n,dir))/(1.+d2*1.35);
+  }
+  return wash;
+}
+`
+
+export const barkVertex = /* glsl */ `
+attribute vec3 across;
+attribute vec2 finish;
+varying vec3 p, N, U, sight;
+varying vec2 st, surface;
+void main(){
+  p=position;
+  N=normal;
+  U=across;
+  st=uv;
+  surface=finish;
+  vec4 world=modelMatrix*vec4(position,1.);
+  sight=(cameraPosition-world.xyz)*mat3(modelMatrix);
+  gl_Position=projectionMatrix*viewMatrix*world;
+}`
+
+export const barkFragment =
+  common +
+  oliveLight +
+  /* glsl */ `
+varying vec3 N, U, sight;
+varying vec2 st, surface;
+void main(){
+  vec3 n=normalize(N);
+  vec3 t=normalize(U-n*dot(n,U));
+  vec3 map=texture2D(barkNormal,st).rgb*2.-1.;
+  float strength=.46*smoothstep(.008,.125,surface.x);
+  vec3 detail=normalize(n*map.z+strength*(t*map.x+cross(n,t)*map.y));
+  vec3 eye=normalize(sight);
+  float key=max(0.,dot(detail,oculus));
+  float rim=pow(1.-clamp(dot(eye,n),0.,1.),3.);
+  float ao=surface.y*(.44+.56*smoothstep(-.08,.32,p.y));
+  float wash=lampWash(p,detail);
+  vec3 albedo=texture2D(bark,st).rgb;
+  vec3 light=vec3(.34,.374,.404)+day*.22+sun*(.53+.19*day)*key;
+  light+=vec3(1.,.77,.52)*wash*(1.16-.29*day);
+  vec3 c=albedo*light*ao;
+  c+=sun*ao*(.086*rim+.074*pow(max(0.,dot(detail,normalize(eye+oculus))),16.));
+  gl_FragColor=vec4(c,1.);
+  ${output}
+}`
+
 export const leafVertex = /* glsl */ `
 uniform float time;
+uniform vec3 uplights[3];
+${oliveLight}
 varying vec2 st;
-varying float tint;
+varying vec3 tint;
+varying float transmission;
 void main(){
   st=uv;
-  tint=instanceColor.r;
   vec4 p=instanceMatrix*vec4(position,1.);
-  float vine=instanceColor.g;
-  float height=mix(.32,.84,smoothstep(2.,7.,p.y));
-  float light=.81+.19*cos(1.9*p.x+1.2*p.z);
-  tint*=mix(height*light,.72+.24*st.y,vine);
-  p.x+=sin(time*.85+p.y*1.2+p.z)*mix(.014,.105*(1.-uv.y),vine);
-  p.z+=sin(time*.58+p.x*.81+p.y*.77)*.042*vine*(1.-uv.y);
+  #ifdef VINE
+    tint=vec3(instanceColor.r*(.72+.24*st.y));
+    p.x+=sin(time*.85+p.y*1.2+p.z)*.105*(1.-uv.y);
+    p.z+=sin(time*.58+p.x*.81+p.y*.77)*.042*(1.-uv.y);
+  #else
+    // Direction encodes the exposed side of this pad, length its sky visibility.
+    float exposure=length(instanceColor);
+    vec3 outward=normalize(instanceColor);
+    vec3 center=instanceMatrix[3].xyz;
+    vec3 n=normalize(outward+(p.xyz-center)*.85);
+    float height=smoothstep(3.1,6.25,p.y);
+    float silver=clamp(.12+height*.43+dot(n,oculus)*.39,0.,1.);
+    tint=mix(vec3(.38,.49,.435),vec3(1.19,1.28,1.22),silver)*(.43+.61*exposure);
+    tint+=vec3(1.,.74,.46)*lampWash(p.xyz,n)*.81;
+    vec3 eye=normalize((cameraPosition-(modelMatrix*p).xyz)*mat3(modelMatrix));
+    transmission=pow(max(dot(-eye,oculus),0.),3.)*exposure*(.53+.47*abs(n.y));
+    float phase=dot(center,vec3(1.1,.7,1.3));
+    float tip=length(st-.5);
+    p.x+=.019*sin(time*.82+phase)+tip*.016*sin(time*4.3+phase*7.+st.y*3.);
+    p.z+=.014*cos(time*.63+phase)+tip*.018*cos(time*3.1+phase*4.+st.x*2.);
+  #endif
   gl_Position=projectionMatrix*modelViewMatrix*p;
 }`
+
 export const leafFragment = /* glsl */ `
 uniform sampler2D leaves;
 uniform float day;
 varying vec2 st;
-varying float tint;
+varying vec3 tint;
+varying float transmission;
 void main(){
   vec4 spray=texture2D(leaves,st);
-  if(spray.a<.42) discard;
-  vec3 leaf=spray.rgb*tint*(.74+.25*day);
-  leaf+=vec3(.07,.11,.045)*(1.-st.y)*(.32+.45*day);
-  gl_FragColor=vec4(clamp(leaf,0.,1.),1.);
+  #ifdef VINE
+    if(spray.a<.42) discard;
+    vec3 leaf=spray.rgb*tint*(.74+.25*day);
+    leaf+=vec3(.07,.11,.045)*(1.-st.y)*(.32+.45*day);
+    gl_FragColor=vec4(clamp(leaf,0.,1.),1.);
+  #else
+    float width=clamp(.55*fwidth(spray.a),.055,.27);
+    float coverage=smoothstep(.44-width,.44+width,spray.a);
+    if(coverage<.08) discard;
+    vec3 albedo=spray.rgb/spray.a;
+    vec3 leaf=albedo*tint*(.78+.25*day);
+    leaf+=vec3(.32,.245,.122)*transmission*(.68+.32*day);
+    gl_FragColor=vec4(leaf,coverage);
+  #endif
   ${output}
 }`
 
@@ -266,7 +388,7 @@ varying vec2 st;
 void main(){
   st=uv;
   vec4 v=instanceMatrix*vec4(position,1.);
-  v.x+=(56.-v.y)*.23;
+  v.x+=(58.5-v.y)*.21;
   p=(modelMatrix*v).xyz;
   n=mat3(modelMatrix)*normal;
   gl_Position=projectionMatrix*modelViewMatrix*v;
@@ -278,10 +400,14 @@ varying vec3 n;
 varying vec2 st;
 void main(){
   vec3 v=normalize(cameraPosition-p);
-  float fade=pow(abs(dot(normalize(v.xz),normalize(n.xz))),1.65);
-  float soft=smoothstep(0.,.26,st.y)*(.19+.81*st.y);
-  float dust=.85+.15*sin(st.x*31.+time*.24);
-  gl_FragColor=vec4(mix(vec3(.79,.857,.88),sun,day),.19*fade*soft*dust);
+  vec2 vn=length(v.xz)>.001?normalize(v.xz):vec2(0.,1.);
+  vec2 nn=length(n.xz)>.001?normalize(n.xz):vec2(0.,1.);
+  float fade=pow(abs(dot(vn,nn)),2.2);
+  float soft=smoothstep(0.,.25,st.y)*smoothstep(.98,.62,st.y);
+  float upward=1.-.36*smoothstep(.70,.99,abs(v.y));
+  float dust=.82+.18*sin(st.x*31.+time*.24)*cos(st.y*17.-time*.13);
+  vec3 tint=mix(vec3(.86,.89,.88),sun,.32+.68*day);
+  gl_FragColor=vec4(tint,mix(.135,.165,day)*fade*soft*upward*dust);
 }`
 
 export const dustVertex = /* glsl */ `
@@ -307,12 +433,14 @@ export const pavilion =
   common +
   relief +
   /* glsl */ `
+varying vec3 N;
 varying vec2 st, surface;
 uniform sampler2D exterior, exteriorNormal, inscription;
 uniform float repeatMetres, strength;
 void main() {
   vec2 uv=st/repeatMetres;
-  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+  vec3 n=length(N)>1e-5?normalize(N):normalize(cross(dFdx(p),dFdy(p)));
+  if(!gl_FrontFacing)n=-n;
   n=detailNormal(n,uv,texture2D(exteriorNormal,uv).rgb,strength);
   float light=max(0.,dot(n,normalize(vec3(.56,.76,.43))));
   vec3 c=texture2D(exterior,uv).rgb*(.48+.38*day+.28*light);
@@ -327,6 +455,7 @@ void main() {
     float wash=exp(-.13*p.x*p.x-.16*pow(abs(p.y-3.5),2.));
     c=c*.3+tungsten*(.095+.47*wash);
   }
+  c=gradeHighlight(c);
   gl_FragColor=vec4(c,1.);
   ${output}
 }`

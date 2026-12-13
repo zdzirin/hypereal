@@ -18,9 +18,19 @@ import {
   heading,
   PAIR_SPACING,
 } from './plan'
-import { portalFragment, surfaceVertex, wallFragment } from './shaders'
+import {
+  mistUniforms,
+  paintingFragment,
+  portalFragment,
+  surfaceVertex,
+  trimFragment,
+  trimVertex,
+  wallFragment,
+  type MistUniforms,
+} from './shaders'
 
 type Colour = string
+type TrimKind = 'trim' | 'metal' | 'lamp'
 export type Subject = { work: number } | { gate: Gate } | { floor: true } | { wall: true }
 type ChamberOptions = {
   gates: Gate[]
@@ -32,6 +42,7 @@ type ChamberOptions = {
   after?: Promise<void>
   exhibit: Exhibition
   light: boolean
+  sky?: Partial<MistUniforms>
   update: () => void
 }
 
@@ -78,17 +89,20 @@ function finish(id: string) {
 }
 
 function plaque(ctx: CanvasRenderingContext2D, work: Work, index: number, light: boolean) {
-  ctx.fillStyle = light ? '#dbd6ca' : '#302e29'
-  ctx.fillRect(0, 0, 600, 320)
-  ctx.fillStyle = light ? '#292721' : '#eae4d5'
-  ctx.font = '26px Arial'
-  ctx.fillText('H   /   0' + (index + 1), 35, 55)
-  ctx.font = 'bold 36px Georgia'
-  ctx.fillText(work.title, 35, 127, 535)
-  ctx.font = '30px Georgia'
-  ctx.fillText(work.artist + ', ' + work.year, 35, 176, 535)
-  ctx.font = '23px Arial'
-  ctx.fillText(work.medium, 35, 255, 530)
+  ctx.fillStyle = light ? '#dbd6ca' : '#2d2b26'
+  ctx.fillRect(0, 0, 900, 480)
+  ctx.strokeStyle = light ? '#b5ae9f' : '#4a453b'
+  ctx.lineWidth = 3
+  ctx.strokeRect(12, 12, 876, 456)
+  ctx.fillStyle = light ? '#292721' : '#ece6d8'
+  ctx.font = '500 37px "DM Sans Variable", Arial, sans-serif'
+  ctx.fillText('H   /   0' + (index + 1), 52, 82)
+  ctx.font = '600 54px "Newsreader Variable", Georgia, serif'
+  ctx.fillText(work.title, 52, 190, 800)
+  ctx.font = '44px "Newsreader Variable", Georgia, serif'
+  ctx.fillText(work.artist + ', ' + work.year, 52, 264, 800)
+  ctx.font = '33px "DM Sans Variable", Arial, sans-serif'
+  ctx.fillText(work.medium, 52, 382, 795)
 }
 
 function canvasTexture(
@@ -137,11 +151,11 @@ export class Chamber {
   private resources = new Set<{ dispose: () => void }>()
   private jobs: Promise<void>[] = []
   private upgrades: number[] = []
-  private trim = new Map<Colour, T.BufferGeometry[]>()
+  private trim = new Map<string, T.BufferGeometry[]>()
   private options: ChamberOptions
   private concrete: T.Texture
   private stone: T.Texture
-  private panels: T.MeshBasicMaterial[] = []
+  private panels: T.ShaderMaterial[] = []
   private finish: number
   private ceilingStyle: number
   private materialKey?: string
@@ -166,15 +180,31 @@ export class Chamber {
       exhibit.works.forEach((work, i) => this.hang(work, i))
       for (const gate of options.gates) this.opening(gate)
     }
-    // Coalesce all the frames, mouldings and brass details by finish.
-    for (const [colour, buffers] of this.trim) {
+    // Coalesce all the frames, mouldings and brass details by finish and shading role.
+    for (const [key, buffers] of this.trim) {
+      const [colour, kind] = key.split('|') as [Colour, TrimKind]
       const merged = mergeGeometries(buffers)
       buffers.forEach((g) => g.dispose())
-      this.mesh(this.scene, merged, new T.MeshBasicMaterial({ color: colour }))
+      this.mesh(this.scene, merged, this.trimMaterial(colour, kind))
     }
     this.trim.clear()
     this.ready = Promise.all(this.jobs).then(() => {
       if (this.active) for (const index of this.upgrades) void this.loadImage(index, false)
+    })
+  }
+
+  private trimMaterial(colour: Colour, kind: TrimKind) {
+    const c = new T.Color(colour).convertLinearToSRGB()
+    return new T.ShaderMaterial({
+      vertexShader: trimVertex,
+      fragmentShader: trimFragment,
+      side: T.DoubleSide,
+      uniforms: {
+        uColor: { value: new T.Vector3(c.r, c.g, c.b) },
+        uKind: { value: kind === 'lamp' ? 2 : kind === 'metal' ? 1 : 0 },
+        day: { value: Number(this.options.light) },
+        ...mistUniforms(this.options.sky),
+      },
     })
   }
 
@@ -264,12 +294,14 @@ export class Chamber {
     x: number,
     y: number,
     z: number,
+    kind: TrimKind = 'trim',
   ) {
     parent.updateWorldMatrix(true, false)
     geometry.translate(x, y, z).applyMatrix4(parent.matrixWorld)
-    const collection = this.trim.get(colour) ?? []
+    const key = colour + '|' + kind
+    const collection = this.trim.get(key) ?? []
     collection.push(geometry)
-    this.trim.set(colour, collection)
+    this.trim.set(key, collection)
   }
 
   private box(
@@ -281,8 +313,9 @@ export class Chamber {
     x: number,
     y: number,
     z: number,
+    kind: TrimKind = 'trim',
   ) {
-    this.detail(parent, new T.BoxGeometry(w, h, d), colour, x, y, z)
+    this.detail(parent, new T.BoxGeometry(w, h, d), colour, x, y, z, kind)
   }
 
   private ceiling() {
@@ -315,7 +348,13 @@ export class Chamber {
       0,
     )
     shell.rotation.x = Math.PI / 2
-    const ring = (inside: number, outside: number, level: number, tone: string) => {
+    const ring = (
+      inside: number,
+      outside: number,
+      level: number,
+      tone: string,
+      kind: TrimKind = 'trim',
+    ) => {
       this.detail(
         this.scene,
         new T.RingGeometry(inside, outside, 96).rotateX(Math.PI / 2),
@@ -323,10 +362,11 @@ export class Chamber {
         0,
         level,
         0,
+        kind,
       )
     }
     // Layered drum skylight, with a bronze reveal.
-    ring(0, 3.36, HEIGHT + 1.5, style.lamp)
+    ring(0, 3.36, HEIGHT + 1.5, style.lamp, 'lamp')
     const drum = this.mesh(
       this.scene,
       new T.CylinderGeometry(3.34, 3.36, 1.68, 96, 1, true),
@@ -350,7 +390,7 @@ export class Chamber {
       0,
     )
     drum.renderOrder = 1
-    for (let i = 1; i < 5; i++) ring(0.77 * i, 0.77 * i + 0.044, HEIGHT + 1.39, '#b8a281')
+    for (let i = 1; i < 5; i++) ring(0.77 * i, 0.77 * i + 0.044, HEIGHT + 1.39, '#b8a281', 'metal')
     for (let i = 0; i < 24; i++) {
       this.detail(
         this.scene,
@@ -359,18 +399,19 @@ export class Chamber {
         0,
         HEIGHT + 1.37,
         0,
+        'metal',
       )
     }
-    ring(0, 0.38, HEIGHT + 1.31, '#927956')
+    ring(0, 0.38, HEIGHT + 1.31, '#927956', 'metal')
     ring(3.32, 3.68, HEIGHT - 0.09, light ? '#d7c9b3' : '#817362')
-    ring(3.65, 3.7, HEIGHT - 0.1, '#ab916c')
+    ring(3.65, 3.7, HEIGHT - 0.1, '#ab916c', 'metal')
     ring(3.7, 3.8, HEIGHT - 0.12, light ? '#a59986' : '#392e22')
-    ring(3.48, 3.52, HEIGHT - 0.095, '#b8a381')
+    ring(3.48, 3.52, HEIGHT - 0.095, '#b8a381', 'metal')
     // The eclipse room has an opaque disc hanging under a gold oculus.
     if (this.ceilingStyle === 4) {
       ring(0, 2.94, HEIGHT - 0.32, '#151715')
-      ring(2.94, 3.28, HEIGHT - 0.3, materials?.lamp ?? '#ffc33c')
-      ring(3.28, 3.32, HEIGHT - 0.31, materials?.inlay ?? '#f9eac1')
+      ring(2.94, 3.28, HEIGHT - 0.3, materials?.lamp ?? '#ffc33c', 'lamp')
+      ring(3.28, 3.32, HEIGHT - 0.31, materials?.inlay ?? '#f9eac1', 'metal')
       for (let i = 0; i < 48; i++) {
         const m = i % 2 ? 0.65 : 1.45
         this.detail(
@@ -380,6 +421,7 @@ export class Chamber {
           0,
           HEIGHT - 0.29,
           0,
+          'metal',
         )
       }
     }
@@ -428,11 +470,11 @@ export class Chamber {
         HEIGHT - 0.15,
         0.095,
       )
-      this.box(group, style.inlay, SPAN, 0.027, 0.16, 0, HEIGHT - 0.244, 0.049)
+      this.box(group, style.inlay, SPAN, 0.027, 0.16, 0, HEIGHT - 0.244, 0.049, 'metal')
       this.box(group, deep, SPAN, 0.024, 0.05, 0, HEIGHT - 0.274, 0.013)
       if (this.ceilingStyle === 2) {
         this.box(group, '#351c13', SPAN, 0.33, 0.25, 0, HEIGHT - 0.459, 0.11)
-        this.box(group, '#a8854b', SPAN, 0.02, 0.26, 0, HEIGHT - 0.63, 0.11)
+        this.box(group, '#a8854b', SPAN, 0.02, 0.26, 0, HEIGHT - 0.63, 0.11, 'metal')
       }
       if (this.ceilingStyle === 1 || this.ceilingStyle === 3) {
         this.box(
@@ -445,7 +487,7 @@ export class Chamber {
           HEIGHT - 0.44,
           0.068,
         )
-        this.box(group, style.inlay, SPAN, 0.037, 0.17, 0, HEIGHT - 0.6, 0.084)
+        this.box(group, style.inlay, SPAN, 0.037, 0.17, 0, HEIGHT - 0.6, 0.084, 'metal')
       }
       // Recessed light track. Tilt the cans toward the painting.
       if (!this.gates.some((gate) => doorWall[gate] === i)) {
@@ -466,6 +508,7 @@ export class Chamber {
             x,
             HEIGHT - 0.238,
             1.661,
+            'lamp',
           )
         }
       }
@@ -501,6 +544,7 @@ export class Chamber {
       w: { value: width },
       h: { value: HEIGHT },
       frame: { value: frame ?? new T.Vector4() },
+      ...mistUniforms(this.options.sky),
     }
     return new T.ShaderMaterial({
       vertexShader: surfaceVertex,
@@ -547,6 +591,7 @@ export class Chamber {
           side * (SPAN / 2 - 0.151),
           HEIGHT / 2,
           0.02,
+          'metal',
         )
       }
       if (wood || this.ceilingStyle === 3) {
@@ -560,12 +605,14 @@ export class Chamber {
           0,
           0.549,
           0.035,
+          'metal',
         )
       }
     }
-    const seam = light ? '#655e52' : '#171515'
-    this.box(parent, seam, 0.038, HEIGHT, 0.03, SPAN / 2 - 0.017, HEIGHT / 2, 0.011)
-    const width = frame ? SPAN : (SPAN - 2 * base) / 2
+    const seam = light ? '#6e685d' : '#2a2826'
+    this.box(parent, seam, 0.022, HEIGHT, 0.012, SPAN / 2 - 0.011, HEIGHT / 2, 0.005)
+    const portalOuter = Math.sqrt((PORTAL + 0.034) ** 2 - LINTEL ** 2)
+    const width = frame ? SPAN : (SPAN - 2 * portalOuter) / 2
     const sides = frame ? [0] : [-1, 1]
     for (const side of sides) {
       const x = side * (SPAN - width) * 0.5
@@ -588,6 +635,7 @@ export class Chamber {
         x,
         0.078,
         0.009,
+        'metal',
       )
     }
   }
@@ -613,9 +661,31 @@ export class Chamber {
     }
     const dark = light ? '#322a21' : '#130f0a'
     this.box(wall, dark, w + 0.126, h + 0.126, 0.113, offset, HANG, 0.072)
-    this.box(wall, light ? '#907550' : '#ac9163', w + 0.095, h + 0.095, 0.12, offset, HANG, 0.073)
+    this.box(
+      wall,
+      light ? '#907550' : '#ac9163',
+      w + 0.095,
+      h + 0.095,
+      0.12,
+      offset,
+      HANG,
+      0.073,
+      'metal',
+    )
     this.box(wall, '#2b2117', w + 0.063, h + 0.063, 0.127, offset, HANG, 0.074)
-    const surface = new T.MeshBasicMaterial({ color: light ? '#a9a394' : '#403932' })
+    const baseColor = new T.Color(light ? '#a9a394' : '#403932').convertLinearToSRGB()
+    const surface = new T.ShaderMaterial({
+      vertexShader: surfaceVertex,
+      fragmentShader: paintingFragment,
+      uniforms: {
+        map: { value: null },
+        hasMap: { value: 0 },
+        day: { value: Number(light) },
+        placeholder: { value: new T.Vector3(baseColor.r, baseColor.g, baseColor.b) },
+        size: { value: new T.Vector2(w, h) },
+        isPlaque: { value: 0 },
+      },
+    })
     this.mesh(wall, new T.PlaneGeometry(w, h), surface, offset, HANG, 0.14, { work: index })
     this.panels.push(surface)
     // On a phone, hang small prints behind the visitor while the first wall
@@ -624,13 +694,26 @@ export class Chamber {
     const behind = compact && index >= 2 && index <= 4 && !work.image.startsWith('seed:')
     if (behind && !lowRes) this.upgrades.push(index)
     this.jobs.push(this.loadImage(index, lowRes || behind))
-    const label = this.own(canvasTexture(600, 320, (ctx) => plaque(ctx, work, index, light)))
+    const label = this.own(canvasTexture(900, 480, (ctx) => plaque(ctx, work, index, light)))
+    label.anisotropy = 8
     const mx = offset ? Math.sign(offset) * (PAIR_SPACING + w / 2 + 0.32) : w / 2 + 0.44
     this.box(wall, dark, 0.392, 0.21, 0.02, mx, 1.35, 0.012)
+    const plaqueBase = new T.Color(light ? '#dbd6ca' : '#2d2b26').convertLinearToSRGB()
     this.mesh(
       wall,
       new T.PlaneGeometry(0.39, 0.208),
-      new T.MeshBasicMaterial({ map: label }),
+      new T.ShaderMaterial({
+        vertexShader: surfaceVertex,
+        fragmentShader: paintingFragment,
+        uniforms: {
+          map: { value: label },
+          hasMap: { value: 1 },
+          day: { value: Number(light) },
+          placeholder: { value: new T.Vector3(plaqueBase.r, plaqueBase.g, plaqueBase.b) },
+          size: { value: new T.Vector2(0.39, 0.208) },
+          isPlaque: { value: 1 },
+        },
+      }),
       mx,
       1.35,
       0.025,
@@ -639,7 +722,7 @@ export class Chamber {
   }
 
   private async loadImage(index: number, lowRes: boolean) {
-    const { light, exhibit, update } = this.options
+    const { exhibit, update } = this.options
     const surface = this.panels[index]
     try {
       const work = exhibit.works[index]
@@ -662,19 +745,19 @@ export class Chamber {
         if (!this.active) return
         texture = await this.loader.loadAsync(src)
       }
-      if (!this.active || (lowRes && surface.map)) {
+      const current = surface.uniforms.map.value as T.Texture | null
+      if (!this.active || (lowRes && current)) {
         texture.dispose()
         return
       }
-      if (surface.map) {
-        surface.map.dispose()
-        this.resources.delete(surface.map)
+      if (current) {
+        current.dispose()
+        this.resources.delete(current)
       }
       texture.colorSpace = T.SRGBColorSpace
       texture.anisotropy = 8
-      surface.map = this.own(texture)
-      surface.color.set(light ? '#fffdf9' : '#fff7ec')
-      surface.needsUpdate = true
+      surface.uniforms.map.value = this.own(texture)
+      surface.uniforms.hasMap.value = 1
       update()
     } catch {
       if (this.active && !lowRes) void this.loadImage(index, true)
@@ -703,7 +786,12 @@ export class Chamber {
           vertexShader: surfaceVertex,
           fragmentShader: portalFragment,
           side: T.DoubleSide,
-          uniforms: { stone: { value: this.stone }, day: { value: Number(light) }, depth: { value: i } },
+          uniforms: {
+            stone: { value: this.stone },
+            day: { value: Number(light) },
+            depth: { value: i },
+            ...mistUniforms(this.options.sky),
+          },
         }),
         0,
         LINTEL,
@@ -716,6 +804,7 @@ export class Chamber {
         0,
         LINTEL,
         z + 0.008,
+        'metal',
       )
       this.detail(
         wall,
@@ -724,8 +813,9 @@ export class Chamber {
         0,
         LINTEL,
         z - 0.75,
+        'metal',
       )
-      this.box(wall, light ? '#c7ad7b' : '#8d7352', base * 2, 0.01, 0.024, 0, 0.004, z - 0.39)
+      this.box(wall, light ? '#c7ad7b' : '#8d7352', base * 2, 0.01, 0.024, 0, 0.004, z - 0.39, 'metal')
     }
     // A deep exterior casing. Seen from the causeway the openings are cut into a
     // single cast block with an apron below the water line.
@@ -742,7 +832,7 @@ export class Chamber {
       cheek.rotation.y = (s * Math.PI) / 2
     }
     const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
-    this.box(wall, casing, SPAN, 0.06, 3.15, 0, HEIGHT - 0.022, -1.575)
+    this.box(wall, casing, SPAN, 0.08, 3.15, 0, HEIGHT, -1.575)
     this.detail(
       wall,
       new T.RingGeometry(PORTAL - 0.01, PORTAL + 0.035, 144).rotateY(Math.PI),
@@ -750,6 +840,7 @@ export class Chamber {
       0,
       LINTEL,
       -3.164,
+      'metal',
     )
     const text = this.own(inscription(this.options.exhibit.title, light))
     this.mesh(
@@ -760,7 +851,7 @@ export class Chamber {
       5.33,
       -3.158,
     )
-    this.box(wall, light ? '#a0825a' : '#896b47', SPAN, 0.018, 0.06, 0, HEIGHT - 0.107, -3.151)
+    this.box(wall, light ? '#a0825a' : '#896b47', SPAN, 0.018, 0.06, 0, HEIGHT - 0.107, -3.151, 'metal')
     this.mesh(
       wall,
       new T.CircleGeometry(PORTAL - 0.008, 96),
@@ -782,7 +873,14 @@ export class Chamber {
       const wall = wallGroup(k * OCTANT)
       this.scene.add(wall)
       const material = this.plasterMaterial(wall, new T.Vector4(1, 1, 0, 0), 0)
-      this.mesh(wall, new T.PlaneGeometry(SPAN + 0.006, HEIGHT), material, 0, HEIGHT / 2, 0)
+      this.mesh(
+        wall,
+        new T.PlaneGeometry(SPAN + 0.006, HEIGHT + 0.04),
+        material,
+        0,
+        HEIGHT / 2 + 0.02,
+        0,
+      )
     }
     const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
     for (const side of gates) {
@@ -798,7 +896,12 @@ export class Chamber {
           vertexShader: surfaceVertex,
           fragmentShader: portalFragment,
           side: T.DoubleSide,
-          uniforms: { stone: { value: this.stone }, day: { value: Number(light) }, depth: { value: 1 } },
+          uniforms: {
+            stone: { value: this.stone },
+            day: { value: Number(light) },
+            depth: { value: 1 },
+            ...mistUniforms(this.options.sky),
+          },
         }),
         0,
         LINTEL,
@@ -815,7 +918,7 @@ export class Chamber {
         )
         cheek.rotation.y = (s * Math.PI) / 2
       }
-      this.box(wall, casing, SPAN, 0.06, 3.15, 0, HEIGHT - 0.022, -1.575)
+      this.box(wall, casing, SPAN, 0.08, 3.15, 0, HEIGHT, -1.575)
       this.detail(
         wall,
         new T.RingGeometry(PORTAL - 0.01, PORTAL + 0.035, 72).rotateY(Math.PI),
@@ -823,8 +926,19 @@ export class Chamber {
         0,
         LINTEL,
         -3.164,
+        'metal',
       )
-      this.box(wall, light ? '#a0825a' : '#896b47', SPAN, 0.018, 0.06, 0, HEIGHT - 0.107, -3.151)
+      this.box(
+        wall,
+        light ? '#a0825a' : '#896b47',
+        SPAN,
+        0.018,
+        0.06,
+        0,
+        HEIGHT - 0.107,
+        -3.151,
+        'metal',
+      )
     }
   }
 }
