@@ -4,6 +4,9 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 const MATERIAL_SIZE = 1024
+const SKY_WIDTH = 2048
+const SKY_HEIGHT = 878
+const SKY_SEAM = 96
 const MAX_GLB_BYTES = 12 * 1024 * 1024
 
 async function encode(image: ReturnType<typeof sharp>, path: string, size: number, quality: number) {
@@ -309,6 +312,67 @@ export async function printMaterial(input: string | Buffer, base: string) {
   const { normal, tint } = deriveNormalFromRgb(seamless, MATERIAL_SIZE)
   await writeRawLossless(normal, MATERIAL_SIZE, MATERIAL_SIZE, base + '-normal.webp')
   return { tint }
+}
+
+/** Cyclic horizontal cosine crossfade across a seam overlap so u=0 and u=1 wrap seamlessly 360°.
+ * Input buffer must have dimensions (width + seam) × height, 3 channels (RGB). */
+export function makeSeamlessHorizontalRgb(
+  input: Uint8Array,
+  width: number,
+  height: number,
+  seam = SKY_SEAM,
+) {
+  const srcWidth = width + seam
+  const out = new Uint8Array(width * height * 3)
+  const weights = new Float32Array(seam)
+  for (let x = 0; x < seam; x++) {
+    weights[x] = 0.5 - 0.5 * Math.cos((Math.PI * (x + 0.5)) / seam)
+  }
+
+  for (let y = 0; y < height; y++) {
+    const srcRow = y * srcWidth * 3
+    const dstRow = y * width * 3
+    for (let x = 0; x < seam; x++) {
+      const t = weights[x]
+      const inv = 1 - t
+      const leftIdx = srcRow + x * 3
+      const rightIdx = srcRow + (width + x) * 3
+      const dstIdx = dstRow + x * 3
+      out[dstIdx] = Math.round(input[rightIdx] * inv + input[leftIdx] * t)
+      out[dstIdx + 1] = Math.round(input[rightIdx + 1] * inv + input[leftIdx + 1] * t)
+      out[dstIdx + 2] = Math.round(input[rightIdx + 2] * inv + input[leftIdx + 2] * t)
+    }
+    const copyStart = srcRow + seam * 3
+    const copyEnd = srcRow + width * 3
+    out.set(input.subarray(copyStart, copyEnd), dstRow + seam * 3)
+  }
+  return out
+}
+
+/** Process a panoramic skybox image into a 2048×878 horizontally seamless WebP (q86) atomically. */
+export async function printSky(input: string | Buffer, base: string) {
+  const original = sharp(input, { limitInputPixels: 32_000_000, failOn: 'warning' }).autoOrient()
+  const { width, height, format } = await original.metadata()
+  if (!['jpeg', 'png', 'webp'].includes(format) || width < 512 || height < 256) {
+    throw new Error('Unexpected skybox image format or size')
+  }
+  await mkdir(dirname(base), { recursive: true })
+  const raw = await original
+    .resize(SKY_WIDTH + SKY_SEAM, SKY_HEIGHT, { fit: 'cover', position: 'centre' })
+    .removeAlpha()
+    .raw()
+    .toBuffer()
+  const seamless = makeSeamlessHorizontalRgb(raw, SKY_WIDTH, SKY_HEIGHT, SKY_SEAM)
+  const path = base + '.webp'
+  const temporary = path + '.' + randomUUID() + '.tmp'
+  try {
+    await sharp(seamless, { raw: { width: SKY_WIDTH, height: SKY_HEIGHT, channels: 3 } })
+      .webp({ quality: 86, effort: 5 })
+      .toFile(temporary)
+    await rename(temporary, path)
+  } finally {
+    await rm(temporary, { force: true })
+  }
 }
 
 /** Validate a binary glTF 2.0 (.glb) buffer for safe embedded self-contained geometry. */

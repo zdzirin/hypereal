@@ -290,3 +290,15 @@ export const OPENING_MATERIALS: Record<string, Materials> = {
     "ceiling": "eclipse"
   }
 }
+
+export const OPENING_SKIES: Record<string, string> = {
+  "2026-12-11": "/art/air-sky.webp",
+  "2026-12-10": "/art/blue-sky.webp",
+  "2026-12-09": "/art/rooms-sky.webp",
+  "2026-12-08": "/art/fruit-sky.webp",
+  "2026-12-07": "/art/map-sky.webp",
+  "2026-12-06": "/art/machine-sky.webp",
+  "2026-12-05": "/art/basin-sky.webp",
+  "2026-12-04": "/art/tidehouse-sky.webp",
+  "2026-12-03": "/art/festival-sky.webp",
+}

@@ -68,7 +68,7 @@ type Pointer = {
 }
 
 export class Visitor {
-  private camera = new T.PerspectiveCamera(55, 1, 0.052, 125)
+  private camera = new T.PerspectiveCamera(55, 1, 0.052, 240)
   private renderer: T.WebGLRenderer
   private observer: ResizeObserver
   private ray = new T.Raycaster()
@@ -149,7 +149,7 @@ export class Visitor {
   }
 
   private makeRoom(enter = false) {
-    const room = new World(this.tour, this.request)
+    const room = new World(this.tour, this.request, this.renderer)
     room.setSkyMode(this.skyMode, true)
     void room.ready.then(() => {
       if (!this.active || room !== this.room) return
@@ -261,9 +261,14 @@ export class Visitor {
     this.frame = 0
     clearTimeout(this.timer)
     if (!this.active || this.paused) return
-    const dt = Math.min(0.05, (now - this.clock) * 0.001)
+    const elapsed = now - this.clock
+    const dt = Math.min(0.05, elapsed * 0.001)
     this.clock = now
     if (this.flight) {
+      // Match the walking time step on a bridge. A long frame while furnishing
+      // the next room must not skip a section of the pose-driven sky wave.
+      if (this.flight.start !== undefined && elapsed > 50 && depth(this.pose) > THRESHOLD)
+        this.flight.start += elapsed - 50
       this.flight.start ??= now
       const { start, duration, from, to, after, curve, ease } = this.flight
       const p = duration ? Math.max(0, Math.min(1, (now - start) / duration)) : 1
@@ -333,6 +338,7 @@ export class Visitor {
       this.guide.orient(this.pose.yaw, facing)
       placeSound(this.tour.exhibit.id, smooth((depth(this.pose) - 5) / 5.7))
       this.room.setTime(this.reduced.matches ? 0 : now * 0.001)
+      this.room.setPose(this.pose, this.tour)
       if (this.room.skyTransitioning) {
         if (this.reduced.matches) this.room.setSkyMode(this.skyMode, true)
         else this.request()
@@ -512,7 +518,11 @@ export class Visitor {
       this.stop()
     } else {
       this.resumingLock = false
-      if (this.flight?.start !== undefined) this.flight.start += performance.now() - this.pausedAt
+      if (this.flight?.start !== undefined) {
+        const duration = performance.now() - this.pausedAt
+        this.flight.start += duration
+        this.clock += duration
+      }
       this.request()
     }
   }
@@ -744,6 +754,7 @@ export class Visitor {
     // An immediate overlook can finish between two animation frames.
     this.syncCamera()
     room.setTime(this.reduced.matches ? 0 : this.clock * 0.001)
+    room.setPose(this.pose, tour)
     const { id, title } = this.tour.exhibit
     const old = this.renderer.getSize(new T.Vector2())
     const ratio = this.renderer.getPixelRatio()

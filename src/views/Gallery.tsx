@@ -111,7 +111,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     inspect,
     gate: (side) => {
       const destination = tour.neighbours[side]
-      navigate(destination ? '/museum/' + destination.id + skyQuery : '/')
+      navigate(destination ? '/museum/' + destination.id + skyQuery : '/?explore=1')
     },
   }
   useEffect(() => {

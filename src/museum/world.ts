@@ -2,12 +2,23 @@ import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Artifact, Exhibition, Finish } from '../../shared/museum'
-import { atGate, type Placement, type Tile, type Tour } from './labyrinth'
+import { atGate, OPPOSITE, type Placement, type Tile, type Tour } from './labyrinth'
 import { VoidSky, type SkyMode } from './voidSky'
 import { Shore } from './shore'
 import { Chamber } from './chamber'
-import { APOTHEM, INTERVAL, OCTANT, onAxis } from './plan'
-import { floorShader, skyFragment, surfaceVertex } from './shaders'
+import { AtriumLandmark } from './atrium-landmark'
+import {
+  APOTHEM,
+  INTERVAL,
+  OCTANT,
+  THRESHOLD,
+  along,
+  gatePoint,
+  nearest,
+  onAxis,
+  type Pose,
+} from './plan'
+import { floorShader, skyFragment, skyVertex } from './shaders'
 import { fabricMaterial, prepareFabric } from './silk'
 import { paintedMaterial } from './tides'
 
@@ -121,9 +132,11 @@ export class World {
   private stone: T.Texture
   private concrete: T.Texture
   private voidSky = this.own(new VoidSky())
+  private skies = new Map<string, { texture: T.Texture; loadedAt?: number }>()
   private floor: Reflector
   private shore: Shore
   private entry = new T.Group()
+  private atrium: AtriumLandmark
   private installations = new Map<string, Installation>()
   private lights?: T.Group
   outlookReady: Promise<void> = Promise.resolve()
@@ -131,7 +144,11 @@ export class World {
   private fixed: T.Mesh[] = []
   private update: () => void
 
-  constructor(tour: Tour, update: () => void) {
+  constructor(
+    tour: Tour,
+    update: () => void,
+    private renderer: T.WebGLRenderer,
+  ) {
     this.update = update
     this.stone = this.texture('stone')
     this.concrete = this.texture('concrete')
@@ -139,6 +156,10 @@ export class World {
     this.sky()
     this.floor = this.pavement()
     this.shore = this.own(new Shore(this.scene))
+    this.atrium = this.own(new AtriumLandmark(this.update))
+    this.atrium.root.rotation.y = -OCTANT
+    this.atrium.root.visible = false
+    this.scene.add(this.atrium.root)
     this.vista()
     this.connect(tour)
     // Open with the central finish in place. Neighbouring floors can stream in later.
@@ -153,6 +174,7 @@ export class World {
   }
 
   connect(tour: Tour) {
+    this.connectSkies(tour)
     const keep = new Map<string, { tile: Tile; exhibit: Exhibition; exteriorOnly: boolean }>()
     const mounted = new Set<bigint>()
     const hang = (tile: Tile, exhibit: Exhibition, exteriorOnly = false) => {
@@ -220,10 +242,81 @@ export class World {
     this.connectInstallations(tour)
     const origin = tour.tiles.find((tile) => tile.rank === 0n)
     this.entry.visible = !!origin
+    this.atrium.root.visible = !!origin
     if (origin) {
       const position = onAxis(INTERVAL * (origin.u - 0.5), INTERVAL * origin.v)
       this.entry.position.set(position.x, 0, position.z)
+      const atrium = onAxis(INTERVAL * (origin.u - 0.5) - 29.5, INTERVAL * origin.v)
+      this.atrium.root.position.set(atrium.x, 0, atrium.z)
     }
+  }
+
+  // Retain both endpoints across a rebase, but never stream diagonal shells.
+  // Sky loads are independent of ready, including on an initial bridge visit.
+  private connectSkies(tour: Tour) {
+    const urls = new Set([tour.exhibit.sky, ...tour.center.gates.map((g) => tour.neighbours[g]?.sky)])
+    for (const [url, slot] of this.skies) {
+      if (urls.has(url)) continue
+      slot.texture.dispose()
+      this.skies.delete(url)
+    }
+    for (const url of urls) {
+      if (!url || this.skies.has(url)) continue
+      const texture = new T.TextureLoader().load(url, async (loaded) => {
+        // A load event can precede WebP decoding. Avoid forcing that work
+        // synchronously during the upload, especially on a new neighbourhood.
+        try {
+          await (loaded.image as HTMLImageElement).decode()
+        } catch {
+          return
+        }
+        const slot = this.skies.get(url)
+        if (slot?.texture !== loaded) return
+        // Upload while approaching, outside the first frame on the bridge.
+        this.renderer.initTexture(loaded)
+        slot.loadedAt = this.voidSky.uniforms.time.value
+        this.update()
+      })
+      texture.wrapS = T.RepeatWrapping
+      texture.wrapT = T.ClampToEdgeWrapping
+      texture.generateMipmaps = false
+      texture.minFilter = texture.magFilter = T.LinearFilter
+      texture.colorSpace = T.NoColorSpace
+      this.skies.set(url, { texture })
+    }
+  }
+
+  setPose(pose: Pose, tour: Tour) {
+    const u = this.voidSky.uniforms
+    const gate = nearest(pose)
+    const distance = along(gate, pose)
+    const neighbour = distance > THRESHOLD ? tour.neighbours[gate] : undefined
+    const reverse = neighbour && tour.exhibit.id > neighbour.id
+    const a = reverse ? neighbour : tour.exhibit
+    const b = reverse ? tour.exhibit : neighbour
+    u.hasSkyA.value = this.bindSky(u.skyA, a.sky)
+    u.hasSkyB.value = this.bindSky(u.skyB, b?.sky)
+    if (!neighbour) {
+      u.bridgeMix.value = 0
+      u.bridgeDir.value.set(0, 0)
+      return
+    }
+    const forward = gatePoint(reverse ? OPPOSITE[gate] : gate, 1)
+    u.bridgeDir.value.set(forward.x, forward.z)
+    const p = (distance - THRESHOLD) / (INTERVAL - 2 * THRESHOLD)
+    // Round at shader precision to remove diagonal projection error at 16 m.
+    u.bridgeMix.value = Math.fround(T.MathUtils.clamp(reverse ? 1 - p : p, 0, 1))
+  }
+
+  private bindSky(sampler: { value: T.Texture | null }, url?: string) {
+    const slot = url ? this.skies.get(url) : undefined
+    if (slot?.loadedAt === undefined) {
+      sampler.value = null
+      return 0
+    }
+    sampler.value = slot.texture
+    const now = this.voidSky.uniforms.time.value
+    return now && slot.loadedAt ? T.MathUtils.smoothstep(now - slot.loadedAt, 0, 0.35) : 1
   }
 
   private connectInstallations(tour: Tour) {
@@ -265,10 +358,13 @@ export class World {
 
   setSkyMode(mode: SkyMode, immediate = false) {
     this.voidSky.setMode(mode, immediate)
+    this.atrium.setLight(this.voidSky.uniforms.voidLight.value)
   }
 
   setTime(seconds: number) {
     this.voidSky.setTime(seconds)
+    this.atrium.setTime(seconds)
+    this.atrium.setLight(this.voidSky.uniforms.voidLight.value)
     for (const work of this.installations.values()) work.setTime(seconds)
   }
 
@@ -299,7 +395,7 @@ export class World {
       this.own(
         new T.ShaderMaterial({
           uniforms: this.voidSky.uniforms,
-          vertexShader: surfaceVertex,
+          vertexShader: skyVertex,
           fragmentShader: skyFragment,
           side: T.BackSide,
           depthWrite: false,
@@ -463,6 +559,8 @@ export class World {
   }
 
   dispose() {
+    this.skies.forEach(({ texture }) => texture.dispose())
+    this.skies.clear()
     this.resources.forEach((r) => r.dispose())
     this.chambers.forEach((room) => room.dispose())
     this.installations.forEach((work) => work.dispose())

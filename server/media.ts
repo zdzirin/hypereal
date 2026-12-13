@@ -9,7 +9,7 @@ import { contentType, type Storage } from './r2'
 
 const sizes = ['.webp', '-gallery.webp', '-sm.webp']
 export const editionKey =
-  /^\/editions\/(\d{4}-\d{2}-\d{2})\/(?:[0-5](?:-sm|-gallery)?\.webp|(?:wall|floor|exterior)(?:-normal)?\.webp|(?:artifact|[0-5])\.glb)$/
+  /^\/editions\/(\d{4}-\d{2}-\d{2})\/(?:[0-5](?:-sm|-gallery)?\.webp|(?:wall|floor|exterior)(?:-normal)?\.webp|sky\.webp|(?:artifact|[0-5])\.glb)$/
 
 export function filesFor(exhibition: Exhibition) {
   const keys = new Set<string>()
@@ -29,6 +29,7 @@ export function filesFor(exhibition: Exhibition) {
       keys.add(surface.normal)
     }
   }
+  if (exhibition.sky) keys.add(exhibition.sky)
   if (exhibition.artifact?.url) keys.add(exhibition.artifact.url)
   return [...keys]
 }

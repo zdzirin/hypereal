@@ -11,6 +11,7 @@ export const architecturePlan = z.object({
   wall: copy(140),
   floor: copy(140),
   exterior: copy(140),
+  sky: copy(180).optional(),
   lamp: colour,
   inlay: colour,
   trim: colour,
@@ -39,10 +40,13 @@ export const exhibitionPlan = z.object({
     .length(WORK_COUNT),
   architecture: architecturePlan.optional(),
   materialsSkipped: z.boolean().optional(),
+  skySkipped: z.boolean().optional(),
 })
-export const strictExhibitionPlan = exhibitionPlan.omit({ materialsSkipped: true }).extend({
-  architecture: architecturePlan,
-})
+export const strictExhibitionPlan = exhibitionPlan
+  .omit({ materialsSkipped: true, skySkipped: true })
+  .extend({
+    architecture: architecturePlan.extend({ sky: copy(180) }),
+  })
 export type Plan = z.infer<typeof exhibitionPlan>
 
 const objects = [
@@ -146,7 +150,7 @@ ${
     : 'Commission a rare group show. Three invented artists have made a pair each in response to the same physical event. The first two works belong together, then the next two, then the last two. Use one medium per pair. Arrange the accounts so their points of disagreement become visible across the room.'
 }
 Use the language field for a 60 to 95 word visual brief common to all six images. Specify marks, material surface, scale, treatment of light, a signature shape and the precise palette, including ${pick(treatments)}. Make it recognizable across the room. Omit story, artist names and dates from this field.
-Design a pavilion sympathetic to the exhibition in the architecture field. Describe wall, floor, and exterior each in 8 to 16 words naming substance, colour, grain and fabrication: quiet dark-leaning museum walls that let paintings breathe, finely detailed honed floors, and weather-resistant exterior masonry or timber. Choose hex colours for lamp (skylight), inlay (floor/wall metal trim), and trim (architectural moulding), and pick a ceiling suited to the work.
+Design a pavilion sympathetic to the exhibition in the architecture field. Describe wall, floor, and exterior each in 8 to 16 words naming substance, colour, grain and fabrication: quiet dark-leaning museum walls that let paintings breathe, finely detailed honed floors, and weather-resistant exterior masonry or timber. Describe sky in 12 to 24 words naming the surrounding open ocean horizon, mist, cloud light, and atmospheric palette sympathetic to the work. Choose hex colours for lamp (skylight), inlay (floor/wall metal trim), and trim (architectural moulding), and pick a ceiling suited to the work.
 Give the exhibition a short memorable title, and a two-sentence intro under 45 words. Give each object an individual title, a year, an exact short medium and clear visual alt text. The label is a tiny anecdote under 46 words about an observable detail and what depends on it. Write the six backs as consecutive fragments of a single piece of evidence. Choose a form native to this story, such as marginal notes in a score, a landlord’s receipts or an exchange of directions. Under 20 words each. Each fragment means something alone. Let the sequence call the catalogue into question. No generalities about time or memory. No explanatory colons, semicolons, slogans, famous names, or generic museum rhetoric. Write in English.
 Each prompt will be paired with the common visual brief. In 70 to 115 words precisely compose this image, including one large memorable form, spatial relations and the particular change at this point in the sequence. The first image will be a striking 3:2 landscape-format work. It is a style reference for its companions. Vary the remaining formats freely. Complete works only. No room mockups, labels, inscriptions, borders, or lettering. No real artist names, identifiable people or existing artworks. Family friendly, fully clothed adults only, no nudity, violence or weapons.`
 }
@@ -204,5 +208,14 @@ export function normalBrief(surface: Surface) {
     `corresponding 1:1 to every physical height feature (${detail}) of the supplied reference texture.`,
     'Ignore flat colour stains or painted variations that have no physical height; encode true recessed joints and raised surface relief.',
     'Exact same pixel layout and 1:1 framing as the reference image, no zoom, no shift, no borders, no vignette, no text.',
+  ].join(' ')
+}
+
+export function skyBrief(description: string) {
+  return [
+    `Atmospheric wide equirectangular panoramic skybox over a vast open sea: ${description}.`,
+    'Clean low distant ocean water and soft sea mist horizon in the lower third (~32% of frame), expansive museum-grade atmospheric sky, clouds, and horizon light in the upper two-thirds (~68% of frame).',
+    'Painterly photographic fine-art light with continuous calm horizon height and matching luminance and colour tone at the left and right edges so the panorama wraps seamlessly across 360 degrees.',
+    'No foreground land, no islands, no buildings, no boats, no people, no birds, no hard vertical pillars, no borders, no vignette, no text or watermarks.',
   ].join(' ')
 }

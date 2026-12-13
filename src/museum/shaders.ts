@@ -11,13 +11,25 @@ export const surfaceVertex = /* glsl */ `
   varying vec3 world;
   varying vec3 wallT;
   varying vec3 wallN;
+  varying vec3 eyeRay;
   void main(){
     wallT=normalize(modelMatrix[0].xyz);
     wallN=normalize(mat3(modelMatrix)*normal);
     tex=uv;
     local=position;
     world=(modelMatrix * vec4(position,1.)).xyz;
+    eyeRay=world-cameraPosition;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  }`
+
+// Ignore camera translation, including the 32 m rebase and the reflected eye.
+// Draw at the far plane so every opaque surface occludes the projection.
+export const skyVertex = /* glsl */ `
+  varying vec3 eyeRay;
+  void main(){
+    eyeRay=position;
+    vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+    gl_Position=clip.xyww;
   }`
 
 const noise = /* glsl */ `
@@ -40,13 +52,11 @@ const voidSky = /* glsl */ `
   uniform float time;
   uniform float voidLight;
   uniform vec3 voidHorizon;
+  uniform sampler2D skyA, skyB;
+  uniform float hasSkyA, hasSkyB, bridgeMix;
+  uniform vec2 bridgeDir;
   const float tau = 6.2831853;
   const float rowsPerRad = 86.5 / 1.5707963;
-
-  float skyLod(vec3 d) {
-    float pixel = max(length(dFdx(d)), length(dFdy(d)));
-    return clamp(log2(48. * rowsPerRad * pixel) - .35, 0., 3.);
-  }
 
   vec3 cellSeed(vec2 id) {
     vec3 p = fract(id.xyx * vec3(.1031,.1030,.0973));
@@ -54,7 +64,7 @@ const voidSky = /* glsl */ `
     return fract((p.xxy + p.yzz) * p.zyx);
   }
 
-  vec3 voidColor(vec3 d, float lod) {
+  vec3 voidColor(vec3 d, float lod, float energy) {
     if (d.y <= 0.) return voidHorizon;
     float mist = sin(dot(d,vec3(4.,6.,-3.)) + .044*time)
                * cos(dot(d,vec3(2.,-5.,7.)) - .031*time);
@@ -110,7 +120,103 @@ const voidSky = /* glsl */ `
     vec3 sheen = mix(mix(sage,pewter,.5+.5*cos(hue)),
                      mix(teal,pearl,.5+.5*sin(hue)),wave);
     vec3 graphite = vec3(.435,.486,.462) + (sheen-vec3(.30))*.85;
-    return mix(sky, mix(sheen,graphite,voidLight), ink*strength);
+    return mix(sky, mix(sheen,graphite,voidLight), ink*strength*(1.+.24*energy));
+  }
+
+  vec3 atmosphere(sampler2D panorama, vec2 uv) {
+    // Ocean occupies the lower third of the source. Start just above the
+    // waterline and lose longitude gradually in a single, uniform polar cap.
+    vec2 st = vec2(uv.x, .34 + .66*uv.y);
+    vec3 rgb = textureLod(panorama,st,0.).rgb;
+    if (uv.y > .71) {
+      vec3 cap = textureLod(panorama,vec2(.125,1.),0.).rgb
+               + textureLod(panorama,vec2(.375,1.),0.).rgb
+               + textureLod(panorama,vec2(.625,1.),0.).rgb
+               + textureLod(panorama,vec2(.875,1.),0.).rgb;
+      rgb = mix(rgb,cap*.25,smoothstep(.71,.96,uv.y));
+    }
+    return rgb;
+  }
+
+  float rectangle(vec2 p, vec2 halfSize, vec2 scale) {
+    vec2 q = (abs(p)-halfSize)*scale;
+    return max(q.x,q.y);
+  }
+
+  // Signed angular distance to the union. Internal edges leave no grid lines.
+  float aperture(vec2 uv, float radius, float widen) {
+    vec2 grid = vec2(12.,4.);
+    vec2 p = uv*grid;
+    p.x = mod(p.x+.43*floor(p.y)+.17,grid.x);
+    vec2 id = floor(p);
+    vec3 seed = cellSeed(id+7.);
+    vec3 shape = cellSeed(id+37.);
+    vec2 scale = tau*vec2(radius,.25)/grid;
+    vec2 size = (vec2(.14,.11)+shape.xy*vec2(.13,.16))*(1.+.18*widen);
+    vec2 side = sign(seed.xy-.5);
+    vec2 local = fract(p)-.5;
+    p = local-(seed.xy-.5)*(.94-2.*size);
+    float window = rectangle(p,size,scale);
+    window = min(window,rectangle(p+side*size*.93,size*vec2(.68,.72),scale));
+    if (shape.z > .48)
+      window = min(window,rectangle(p+side*size*vec2(1.68,.37),size*vec2(.39,.42),scale));
+
+    // A short travelling slit in scattered cells every few seconds.
+    float cycle = time*.27;
+    float t = fract(cycle);
+    if (t > .06 && t < .16) {
+      vec3 slit = cellSeed(id+floor(cycle)+61.);
+      if (slit.z < .26) {
+        vec2 q = local-(slit.xy-.5)*vec2(.38,.78)-vec2(t-.11,0.);
+        float pulse = sin((t-.06)*31.416);
+        window = min(window,rectangle(q,vec2(.24*pulse,.005),scale));
+      }
+    }
+    return window;
+  }
+
+  vec3 skyDome(vec3 d) {
+    float pixel = max(.00001,max(length(dFdx(d)),length(dFdy(d))));
+    float lod = clamp(log2(48.*rowsPerRad*pixel)-.35,0.,3.);
+    if (hasSkyA+hasSkyB == 0.) return voidColor(d,lod,0.);
+    float radius = length(d.xz);
+    float u = radius > .00001 ? fract(atan(d.x,-d.z)/tau+.5) : .5;
+    vec2 uv = vec2(u,max(0.,atan(d.y,radius))*4./tau);
+    float pole = smoothstep(.04,.27,radius);
+    float travel = smoothstep(0.,.42,min(bridgeMix,1.-bridgeMix));
+    // Leave time to clear the deep stone reveals before the first tiles fall.
+    float phase = smoothstep(.06,.94,bridgeMix)-.5;
+    float width = .097;
+    if (travel > 0.) {
+      // Quantize the forward dot product at each tile centre so a whole
+      // rectangle switches together. Coarse blocks carry smaller fragments.
+      vec2 tile = floor(uv*vec2(80.,22.));
+      float angle = ((tile.x+.5)/80.-.5)*tau;
+      float ahead = dot(vec2(sin(angle),-cos(angle)),bridgeDir);
+      vec3 block = cellSeed(floor(tile*.5)+11.);
+      vec3 chip = cellSeed(tile+23.);
+      phase += pole*(.263*ahead + .074*(block.x-.5) + .038*(chip.x-.5));
+      width += .028*pole*block.y;
+    }
+    float frontier = abs(phase)-width;
+    float rift = 1.-step(0.,frontier);
+    float present = phase < 0. ? hasSkyA : hasSkyB;
+    float energy = travel*rift;
+    if (present == 0.) return voidColor(d,lod,energy);
+
+    float cut = aperture(uv,radius,travel);
+    float mask = smoothstep(.03,.14,d.y)*pole;
+    float open = mask*(1.-smoothstep(-.5*pixel,.5*pixel,cut));
+    float rim = mask*(1.-smoothstep(.65*pixel,1.65*pixel,abs(cut)));
+    float flash = 1.-smoothstep(.002,.014,abs(frontier));
+    float cover = present*(1.-rift)*(1.-open);
+    vec3 color = vec3(0.);
+    if (cover > 0.)
+      color = phase < 0. ? atmosphere(skyA,uv) : atmosphere(skyB,uv);
+    if (cover < 1.) color = mix(voidColor(d,lod,energy),color,cover);
+    vec3 silver = mix(vec3(.78,.88,.83),vec3(.94,.98,.95),voidLight);
+    float gleam = max(mix(.16,.13,voidLight)*rim*(1.-rift), .21*flash*(1.-open));
+    return mix(color,silver,present*gleam);
   }
 `
 
@@ -414,7 +520,6 @@ export const floorShader = {
       diagonal=across?cell:cell.yx;
       vec3 V=normalize(cameraPosition-world);
       float view=abs(V.y);
-      float lod=skyLod(V);
       vec2 uv=reflection.xy/reflection.w;
       bool sea=!building || (edge<0. && (arm<.5 || abs(diagonal.y)>1.305 || abs(diagonal.x)<radius-.001));
       if(sea){
@@ -444,9 +549,10 @@ export const floorShader = {
         float foam=1.-smoothstep(.015,.065,abs(shade-.078-.035*wash));
         water+=vec3(.68,.82,.8)*(.055*lap+.12*foam*contact*(.65+.35*wash));
         if(d>31.){
-          vec3 shore=voidColor(vec3(ray.x,abs(ray.y),ray.z), lod);
+          // Meet the dome at exactly zero elevation before the plane ends.
+          ray.y=abs(ray.y)*(1.-smoothstep(51.,68.,d));
+          vec3 shore=skyDome(normalize(ray));
           water=mix(water,shore,smoothstep(31.,63.,d));
-          water=mix(water,voidHorizon,smoothstep(51.,68.,d));
         }
         gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
         #include <colorspace_fragment>
@@ -554,10 +660,9 @@ export const floorShader = {
 
 export const skyFragment = /* glsl */ `
   ${voidSky}
-  varying vec3 world;
+  varying vec3 eyeRay;
   void main() {
-    vec3 direction=normalize(world-cameraPosition);
-    vec3 result=voidColor(direction,skyLod(direction));
+    vec3 result=skyDome(normalize(eyeRay));
     ${output}
   }
 `

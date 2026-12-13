@@ -13,11 +13,12 @@ import {
   materialBrief,
   printBrief,
   referenceIndex,
+  skyBrief,
   type ArchitecturePlan,
   type Plan,
 } from './curator'
 import type { OpenRouter } from './openrouter'
-import { printImage, printMaterial, restoreCopies, restoreMaterialNormal, saveGlb } from './print'
+import { printImage, printMaterial, printSky, restoreCopies, restoreMaterialNormal, saveGlb } from './print'
 import { filesFor, localFile } from './media'
 import type { Storage } from './r2'
 
@@ -175,6 +176,29 @@ export class Publisher {
     }
   }
 
+  private async buildSky(lease: Lease, plan: Plan): Promise<string | undefined> {
+    if (!plan.architecture?.sky || plan.skySkipped) return undefined
+    const base = join(this.archive.images, lease.day, 'sky')
+    const url = `/editions/${lease.day}/sky.webp`
+    if (!existsSync(base + '.webp')) {
+      try {
+        const result = await this.order(lease, 'sky', (client) =>
+          client.image(skyBrief(plan.architecture!.sky!), '21:9', '2K'),
+        )
+        this.archive.renew(lease)
+        await printSky(result.bytes, base)
+      } catch (error) {
+        plan.skySkipped = true
+        this.archive.savePlan(lease, plan)
+        if (!(error instanceof BudgetReached)) {
+          console.warn('Exhibition skybox generation skipped:', error instanceof Error ? error.message : '')
+        }
+        return undefined
+      }
+    }
+    return url
+  }
+
   private async buildArtifact(lease: Lease, plan: Plan): Promise<Artifact | undefined> {
     if (!this.sculptor) return undefined
     const file = join(this.archive.images, lease.day, 'artifact.glb')
@@ -239,9 +263,11 @@ export class Publisher {
     const works: Work[] = []
     for (let i = 0; i < plan.works.length; i++) works.push(await this.print(lease, plan, i))
     const materials = await this.buildMaterials(lease, plan)
+    const sky = await this.buildSky(lease, plan)
     const artifact = await this.buildArtifact(lease, plan)
     const exhibit: Exhibition = { id: day, title: plan.title, intro: plan.intro, source: 'daily', works }
     if (materials) exhibit.materials = materials
+    if (sky) exhibit.sky = sky
     if (artifact) exhibit.artifact = artifact
     return exhibit
   }

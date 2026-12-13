@@ -28,6 +28,12 @@ export class VoidSky {
     time: { value: 0 },
     voidLight: { value: 0 },
     voidHorizon: { value: dark.clone() },
+    skyA: { value: null as T.Texture | null },
+    skyB: { value: null as T.Texture | null },
+    hasSkyA: { value: 0 },
+    hasSkyB: { value: 0 },
+    bridgeMix: { value: 0 },
+    bridgeDir: { value: new T.Vector2() },
   }
   private target = 0
   private progress = 0

@@ -105,6 +105,44 @@ test('the void sky switches over the bridge and follows the visitor', async ({ p
   ).toBe(0)
 })
 
+test('both panoramas meet across the void even when the next sky arrives late', async ({ page }) => {
+  const { default: sharp } = await import('sharp')
+  // A landscape view includes both sides of the rift above the ocean.
+  await page.setViewportSize({ width: 1360, height: 850 })
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/blue-sky.webp', async (route) => {
+    await pending
+    await route.continue()
+  })
+  const sky = async (x: number) => {
+    const clip = { x, y: 340, width: 70, height: 48 }
+    const { channels } = await sharp(await page.screenshot({ clip })).stats()
+    return channels.map((c) => c.mean)
+  }
+  try {
+    await page.goto('/museum/2026-12-11?view=bridge&sky=light', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 18000 })
+    // Air's grey clouds are visible on the left while live alabaster fills the right.
+    await expect.poll(async () => (await sky(70))[0]).toBeLessThan(200)
+    await expect.poll(async () => (await sky(1220))[0]).toBeGreaterThan(205)
+  } finally {
+    release()
+  }
+  await expect
+    .poll(async () => {
+      const [red, , blue] = await sky(1220)
+      return blue - red
+    })
+    .toBeGreaterThan(55)
+  await page.keyboard.press('l')
+  await expect(button(page, 'Light void skybox')).toHaveAttribute('aria-pressed', 'false')
+  expect((await sky(70))[0]).toBeGreaterThan(100)
+  expect((await sky(1220))[2]).toBeGreaterThan(195)
+})
+
 test('addressed prints load across the archive boundary', async ({ page }) => {
   await page.goto('/rooms')
   await page.getByLabel('Room address').fill('000')

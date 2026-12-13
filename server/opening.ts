@@ -1,5 +1,5 @@
 import type { Exhibition, Work } from '../shared/museum'
-import { OPENING_ARTIFACTS, OPENING_MATERIALS } from './opening-assets'
+import { OPENING_ARTIFACTS, OPENING_MATERIALS, OPENING_SKIES } from './opening-assets'
 import { series } from './series'
 
 type Label = [
@@ -28,6 +28,7 @@ function commission(id: string, key: string, title: string, intro: string, label
   const exhibit: Exhibition = { id, title, intro, source: 'commission', works }
   if (OPENING_MATERIALS[id]) exhibit.materials = OPENING_MATERIALS[id]
   if (OPENING_ARTIFACTS[id]) exhibit.artifact = OPENING_ARTIFACTS[id]
+  if (OPENING_SKIES[id]) exhibit.sky = OPENING_SKIES[id]
   return exhibit
 }
 
@@ -508,5 +509,5 @@ export const opening: Exhibition[] = [
       ],
     ],
   ),
-  ...series,
+  ...series.map((exhibit) => (OPENING_SKIES[exhibit.id] ? { ...exhibit, sky: OPENING_SKIES[exhibit.id] } : exhibit)),
 ]

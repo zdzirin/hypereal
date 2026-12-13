@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import type { Atrium } from '../museum/atrium'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpRight, Move3d, Mouse } from 'lucide-react'
 import { useMuseum } from '../state'
 import { Art } from '../ui/Art'
@@ -35,17 +35,33 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
   const exploreButton = useRef<HTMLButtonElement>(null)
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [live, setLive] = useState(false)
+  const location = useLocation()
+  const returning = new URLSearchParams(location.search).get('explore') === '1'
+  const [live, setLive] = useState(returning)
   const [moved, setMoved] = useState(false)
   const [locked, setLocked] = useState(false)
   const [prompt, setPrompt] = useState(-1)
+  const pill = useRef<HTMLDivElement>(null)
+  const target = useRef(-1)
+  const dismiss = useRef<number>(undefined)
+  // Give the pointer time to travel from a 3D target to its HUD action.
+  const updatePrompt = (index: number) => {
+    target.current = index
+    clearTimeout(dismiss.current)
+    if (index >= 0) setPrompt(index)
+    else {
+      dismiss.current = window.setTimeout(() => {
+        if (!pill.current?.matches(':hover, :focus-within')) setPrompt(-1)
+      }, 350)
+    }
+  }
   const { catalog, theme, today, notify } = useMuseum()
-  const current = catalog[0]
+  const current = catalog.find((show) => show.id === today) ?? catalog[0]
   const first = walkOrder(catalog)[0]
   const navigate = useNavigate()
   const destinations = [
     { label: 'Today · ' + current.title, path: '/museum/' + current.id },
-    { label: 'Opening gallery', path: '/museum/' + first.id },
+    { label: 'Opening gallery · ' + first.title, path: '/museum/' + first.id },
     { label: 'Exhibitions', path: '/exhibitions' },
     { label: 'Collection', path: '/collection' },
     { label: 'Archive & rooms', path: '/rooms' },
@@ -54,6 +70,7 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
     navigate(destinations[index].path, index === 1 ? { state: { entry: true } } : undefined)
   }
   const showTitle = () => {
+    if (returning) navigate('/', { replace: true })
     sceneRef.current?.explore(false)
     setLive(false)
     setLocked(false)
@@ -66,6 +83,7 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
     sceneRef.current?.explore(true)
   }
   const initial = useEffectEvent(() => ({ light: theme === 'light', title: current.title }))
+  const onTitle = useEffectEvent(showTitle)
   const onVisit = useEffectEvent(visit)
   const onLockError = useEffectEvent(() => notify('Mouse mode unavailable. Drag to look around.'))
   useEffect(() => {
@@ -82,20 +100,28 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
       .then(({ Atrium }) => {
         if (!active || !canvas.current) return
         const { light, title } = initial()
-        sceneRef.current = new Atrium(canvas.current, light, title, {
-          ready: () => setReady(true),
-          failed,
-          title: showTitle,
-          moved: () => setMoved(true),
-          locked: setLocked,
-          prompt: setPrompt,
-          visit: (index) => onVisit(index),
-          lockError: () => onLockError(),
-        })
+        sceneRef.current = new Atrium(
+          canvas.current,
+          light,
+          title,
+          {
+            ready: () => setReady(true),
+            failed,
+            title: () => onTitle(),
+            moved: () => setMoved(true),
+            locked: setLocked,
+            prompt: updatePrompt,
+            visit: (index) => onVisit(index),
+            lockError: () => onLockError(),
+          },
+          first,
+          returning,
+        )
       })
       .catch(failed)
     return () => {
       active = false
+      clearTimeout(dismiss.current)
       sceneRef.current?.dispose()
       sceneRef.current = undefined
     }
@@ -131,8 +157,10 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
     compass.current.style.setProperty('--bearing', degrees + 'deg')
   }
   const prepare = () => {
+    sceneRef.current?.highlightEntrance(true)
     void import('../museum/visitor').catch(() => {})
   }
+  const unhighlight = () => sceneRef.current?.highlightEntrance(false)
   return (
     <main
       className={'threshold' + (live ? ' atrium-live' : '') + (crossing ? ' crossing' : '')}
@@ -144,7 +172,7 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
           ref={canvas}
           tabIndex={-1}
           aria-hidden={!live}
-          aria-label="Grand Atrium. Walk with the arrow keys or WASD. Drag to look, click to move, Escape to return."
+          aria-label="Grand Atrium. Walk with the arrow keys or WASD. Drag to look, click to move, O to view the oculus, Escape to return."
           className={'approach' + (ready ? ' visible' : '')}
         />
       </div>
@@ -155,7 +183,10 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
           to={'/museum/' + first.id}
           state={{ entry: true }}
           onClick={enter}
+          onFocus={prepare}
+          onBlur={unhighlight}
           onPointerEnter={prepare}
+          onPointerLeave={unhighlight}
         >
           <span>
             <LongArrow />
@@ -179,6 +210,8 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
               onFocus={prepare}
               onClick={enter}
               onPointerEnter={prepare}
+              onPointerLeave={unhighlight}
+              onBlur={unhighlight}
             >
               Enter museum <LongArrow />
             </Link>
@@ -196,7 +229,7 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
             <div>
               <p className="eyebrow">
                 <span className="spark" />
-                {current.id === today ? 'On view today' : 'Latest exhibition'}
+                On view today
               </p>
               <span className="daily-title">
                 {current.title} <ArrowUpRight size={18} />
@@ -237,16 +270,29 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
             ))}
           </nav>
           <div className="atrium-guide">
-            <div aria-live="polite">
-              {prompt >= 0 && (
-                <button onClick={() => visit(prompt)}>
-                  Enter {destinations[prompt].label} <LongArrow />
+            <div
+              aria-live="polite"
+              ref={pill}
+              onPointerLeave={() => updatePrompt(target.current)}
+              onBlur={() => updatePrompt(target.current)}
+            >
+              {prompt === destinations.length ? (
+                <button onClick={() => sceneRef.current?.contemplate()}>
+                  Look up through the oculus <kbd>O</kbd>
                 </button>
+              ) : (
+                prompt >= 0 && (
+                  <button onClick={() => visit(prompt)}>
+                    Enter {destinations[prompt].label} <LongArrow />
+                  </button>
+                )
               )}
             </div>
             <p className={moved ? 'dismissed' : ''}>
-              <span>WASD move · {locked ? 'Esc release mouse' : 'Drag or F look · Esc title'}</span>
-              <span>Drag to look · Tap to walk</span>
+              <span>
+                WASD move · O oculus · {locked ? 'Esc release mouse' : 'Drag or F look · Esc title'}
+              </span>
+              <span>Drag to look · Tap to walk · Tap pool rim to look up</span>
             </p>
           </div>
         </div>

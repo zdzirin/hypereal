@@ -69,6 +69,7 @@ export type Exhibition = {
   works: Work[]
   materials?: Materials
   artifact?: Artifact
+  sky?: string
 }
 
 export type Visit = { exhibit: Exhibition; index: number }

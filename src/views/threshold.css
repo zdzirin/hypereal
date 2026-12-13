@@ -106,7 +106,7 @@
 .portal-link {
   position: absolute;
   left: var(--axis);
-  top: 68%;
+  top: 73%;
   transform: translate(-50%, -50%);
   width: max(64px, 10svh);
   aspect-ratio: 1;
@@ -364,23 +364,32 @@
   }
   .panorama::after {
     background:
-      linear-gradient(0deg, #070a0deb, transparent 21%),
-      linear-gradient(rgb(var(--veil) / 0.91), rgb(var(--veil) / 0.52) 39%, transparent 60%),
-      linear-gradient(90deg, rgb(var(--veil) / 0.54), transparent 85%);
+      linear-gradient(0deg, #070a0df5, transparent 22%),
+      linear-gradient(rgb(var(--veil) / 0.94), rgb(var(--veil) / 0.65) 23%, transparent 40%);
   }
   .atrium-title {
     align-items: flex-start;
-    padding-top: max(calc(var(--head) + env(safe-area-inset-top) + 12px), 14svh);
+    padding-top: max(calc(var(--head) + env(safe-area-inset-top) + 4px), 10svh);
+  }
+  .frontispiece {
+    position: static;
   }
   .frontispiece h1 {
-    font-size: min(14vw, 8.6svh);
+    font-size: min(13vw, 7.1svh);
   }
   .frontispiece p {
     font-size: clamp(14px, 1.92svh, 19px);
-    margin-top: 2.3svh;
+    margin-top: 1.45svh;
   }
   .entrance-actions {
-    margin-top: 2.8svh;
+    position: absolute;
+    left: var(--gutter);
+    right: var(--gutter);
+    bottom: calc(12.5svh + env(safe-area-inset-bottom));
+  }
+  .entrance-actions .button {
+    flex: 1;
+    white-space: nowrap;
   }
   .portal-link {
     top: 65%;
@@ -465,6 +474,18 @@
     bottom: calc(14px + env(safe-area-inset-bottom));
   }
 }
+@media (max-height: 650px) and (max-aspect-ratio: 92/100) {
+  .frontispiece h1 {
+    font-size: 6.55svh;
+  }
+  .frontispiece p {
+    margin-top: 1.2svh;
+    font-size: 12px;
+  }
+  .entrance-actions {
+    bottom: calc(11.7svh + env(safe-area-inset-bottom));
+  }
+}
 @media (max-height: 540px) and (min-aspect-ratio: 92/100) {
   .frontispiece h1 {
     font-size: min(8vw, 11svh);
@@ -487,4 +508,22 @@
   .wander-link .needle {
     transform: rotate(35deg) !important;
   }
+}
+
+.atrium-guide button {
+  padding-block: 8px;
+  background: #181915e6;
+  border-color: #e7ca9c99;
+  color: #fff3dd;
+  box-shadow: 0 4px 24px #0004;
+  font-weight: 550;
+}
+.atrium-guide button svg {
+  flex: none;
+}
+.atrium-guide p {
+  max-width: 94vw;
+  text-align: center;
+  padding-block: 6px;
+  line-height: 1.35;
 }
