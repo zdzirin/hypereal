@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { isSeries } from '../../shared/museum'
 import type { Subject } from './chamber'
+import type { SkyMode } from './voidSky'
 import { World } from './world'
 import { OPPOSITE, type Gate, type Tour } from './labyrinth'
 import { placeSound, ringWork } from '../sound'
@@ -76,6 +77,7 @@ export class Visitor {
   private pose: Pose = origin(false)
   private keys = new Set<string>()
   private sprinting = false
+  private moveSpeed = 0
   private jumpY = 0
   private jumpVy = 0
   private clock = 0
@@ -85,10 +87,12 @@ export class Visitor {
   private paused = false
   private pausedAt = 0
   private current: number | null = null
+  private lastWorkClick?: { work: number; at: number }
   private target = -1
   private reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   private ready = false
   private exiting = false
+  private skyMode: SkyMode = 'dark'
   private room: World
   private crossing?: Gate
   private canvas: HTMLCanvasElement
@@ -102,6 +106,8 @@ export class Visitor {
   private programmaticUnlock = false
   private escapeGuard = false
   private escapeHeld = false
+  private resumeMousePending = false
+  private resumingLock = false
   stick = { x: 0, y: 0 }
 
   private get ownsLock() {
@@ -144,6 +150,7 @@ export class Visitor {
 
   private makeRoom(enter = false) {
     const room = new World(this.tour, this.request)
+    room.setSkyMode(this.skyMode, true)
     void room.ready.then(() => {
       if (!this.active || room !== this.room) return
       this.ready = true
@@ -152,6 +159,12 @@ export class Visitor {
       this.request()
     })
     return room
+  }
+
+  setSkyMode(mode: SkyMode, immediate = false) {
+    this.skyMode = mode
+    this.room.setSkyMode(mode, immediate || this.reduced.matches)
+    this.request()
   }
 
   replace(tour: Tour) {
@@ -280,10 +293,21 @@ export class Visitor {
           this.locked ? 1.22 : 1,
         )
       }
-      const speed = this.sprinting ? 6.0 : 3.52
-      const step = (dt * speed) / Math.max(1, Math.hypot(dx, dy))
-      this.walk(dx * step, dy * step)
+      const magnitude = Math.hypot(dx, dy)
+      if (magnitude > 0.001) {
+        const targetSpeed = this.sprinting ? 9.2 : 5.2
+        const initialSpeed = this.sprinting ? 2.8 : 2.4
+        if (this.moveSpeed < initialSpeed) this.moveSpeed = initialSpeed
+        const rate = this.moveSpeed < targetSpeed ? (this.sprinting ? 5.2 : 6.8) : 11
+        this.moveSpeed += (targetSpeed - this.moveSpeed) * (1 - Math.exp(-dt * rate))
+        const step = (dt * this.moveSpeed) / Math.max(1, magnitude)
+        this.walk(dx * step, dy * step)
+      } else {
+        this.moveSpeed = 0
+      }
       this.request()
+    } else {
+      this.moveSpeed = 0
     }
     if (this.jumpY > 0 || this.jumpVy !== 0) {
       this.jumpY += this.jumpVy * dt
@@ -309,6 +333,10 @@ export class Visitor {
       this.guide.orient(this.pose.yaw, facing)
       placeSound(this.tour.exhibit.id, smooth((depth(this.pose) - 5) / 5.7))
       this.room.setTime(this.reduced.matches ? 0 : now * 0.001)
+      if (this.room.skyTransitioning) {
+        if (this.reduced.matches) this.room.setSkyMode(this.skyMode, true)
+        else this.request()
+      }
       this.renderer.render(this.room.scene, this.camera)
       if (this.locked && this.ownsLock) {
         if (!this.flight && !this.crossing && !this.exiting && !this.guide.composing()) {
@@ -479,11 +507,39 @@ export class Visitor {
     this.paused = paused
     if (paused) {
       this.pausedAt = performance.now()
-      this.setMouseMode(false)
+      this.resumingLock = false
+      this.releaseLock(true)
       this.stop()
     } else {
+      this.resumingLock = false
       if (this.flight?.start !== undefined) this.flight.start += performance.now() - this.pausedAt
       this.request()
+    }
+  }
+  suspendMouseForViewer() {
+    if (this.locked || this.ownsLock || this.lockPending) this.resumeMousePending = true
+    this.resumingLock = false
+    this.releaseLock(true)
+  }
+  resumeMouseMode() {
+    if (!this.resumeMousePending || !this.active || !this.ready || this.crossing || this.guide.composing())
+      return
+    if (
+      this.locked ||
+      this.lockPending ||
+      typeof this.canvas.requestPointerLock !== 'function' ||
+      typeof document.exitPointerLock !== 'function'
+    )
+      return
+    const requestId = ++this.lockRequestId
+    this.lockPending = true
+    this.resumingLock = true
+    this.programmaticUnlock = false
+    try {
+      const result = this.canvas.requestPointerLock()
+      void Promise.resolve(result).catch(() => this.handleLockError(requestId))
+    } catch {
+      this.handleLockError(requestId)
     }
   }
   setMouseMode(enabled: boolean) {
@@ -511,9 +567,15 @@ export class Visitor {
       }
       return
     }
+    this.resumeMousePending = false
+    this.resumingLock = false
     this.releaseLock(true)
   }
   consumeMouseEscape() {
+    if (this.resumeMousePending) {
+      this.resumeMousePending = false
+      this.resumingLock = false
+    }
     if (this.locked || this.lockPending) {
       this.escapeGuard = false
       this.escapeHeld = true
@@ -558,6 +620,7 @@ export class Visitor {
     if (requestId !== undefined && requestId !== this.lockRequestId) return
     if (!this.lockPending) return
     this.lockPending = false
+    this.resumingLock = false
     this.programmaticUnlock = false
   }
   private onLockError = () => {
@@ -567,7 +630,7 @@ export class Visitor {
     if (this.ownsLock) {
       if (
         !this.active ||
-        this.paused ||
+        (this.paused && !this.resumingLock) ||
         !this.ready ||
         this.guide.composing() ||
         (!this.lockPending && !this.locked)
@@ -577,6 +640,8 @@ export class Visitor {
       }
       if (this.locked) return
       this.lockPending = false
+      this.resumingLock = false
+      this.resumeMousePending = false
       this.locked = true
       this.skipFirstMove = true
       this.programmaticUnlock = false
@@ -747,12 +812,22 @@ export class Visitor {
     if (!hit) return
     const { subject, point } = hit
     if ('work' in subject) {
-      if (this.current === subject.work) {
-        this.setMouseMode(false)
+      const now = performance.now()
+      const rapid =
+        this.lastWorkClick?.work === subject.work && now - this.lastWorkClick.at < 480
+      if (this.current === subject.work || rapid) {
+        this.lastWorkClick = undefined
+        this.suspendMouseForViewer()
         this.guide.inspect(subject.work)
-      } else this.focus(subject.work)
-    } else if ('gate' in subject) this.exit(subject.gate)
-    else {
+      } else {
+        this.lastWorkClick = { work: subject.work, at: now }
+        this.focus(subject.work)
+      }
+    } else if ('gate' in subject) {
+      this.lastWorkClick = undefined
+      this.exit(subject.gate)
+    } else {
+      this.lastWorkClick = undefined
       this.select(null)
       const gate = bridgeAt(point)
       if (gate && depth(point) >= INTERVAL * 0.5) {
@@ -776,6 +851,10 @@ export class Visitor {
       this.escapeHeld = false
     }
     if (this.paused || e.button !== 0 || this.pointer || this.crossing) return
+    if (!this.locked && this.resumeMousePending && this.ready && !this.exiting && !this.guide.composing()) {
+      this.resumeMouseMode()
+      return
+    }
     if (this.locked && this.ownsLock) {
       if (!this.ready || this.exiting || this.guide.composing()) return
       this.activate(this.pickCenter())
@@ -917,6 +996,7 @@ export class Visitor {
   private stop = () => {
     this.keys.clear()
     this.sprinting = false
+    this.moveSpeed = 0
     this.jumpY = 0
     this.jumpVy = 0
     this.stick = { x: 0, y: 0 }

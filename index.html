@@ -19,19 +19,6 @@
         if (localStorage.getItem('hypereal.theme') === 'light')
           document.documentElement.dataset.theme = 'light'
       } catch {}
-      if (location.pathname === '/') {
-        const base = '/architecture/gate-' + document.documentElement.dataset.theme
-        const image = document.createElement('link')
-        image.rel = 'preload'
-        image.as = 'image'
-        if (matchMedia('(max-aspect-ratio: 4/5)').matches) image.href = base + '-portrait.webp'
-        else if (matchMedia('(max-aspect-ratio: 6/5)').matches) image.href = base + '-square.webp'
-        else {
-          image.imageSrcset = base + '-sm.webp 1200w, ' + base + '.webp 1792w'
-          image.imageSizes = '100vw'
-        }
-        document.head.append(image)
-      }
     </script>
     <style>
       html {

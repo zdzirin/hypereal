@@ -70,6 +70,7 @@ export function Viewer() {
   const item = id ? findWork(catalog, id) : undefined
   if (!id) return null
   const close = () => {
+    window.dispatchEvent(new CustomEvent('hypereal:viewer-close'))
     if (state?.fromArt) navigate(-1)
     else {
       const next = new URLSearchParams(search)
@@ -103,6 +104,7 @@ function ObjectView({ item, close }: { item: Visit; close: () => void }) {
   const cloth = index === 0 && patternOf(exhibit.id) !== undefined
   const number = pair?.number ?? accession(exhibit.id, index)
   const tilt = randomSource(key + 'tilt')() * 5.4 - 2.7
+  const lightSky = params.get('sky') === 'light'
   const turned = params.get('side') === 'back'
   const [zoom, setZoom] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -260,7 +262,7 @@ function ObjectView({ item, close }: { item: Visit; close: () => void }) {
               {turned && pair ? (
                 <Link
                   className="text-link follow-number"
-                  to={'/museum/' + pair.destination}
+                  to={'/museum/' + pair.destination + (lightSky ? '?sky=light' : '')}
                   state={{ face: 0 }}
                   title="See the other work filed under this number"
                 >
@@ -269,7 +271,7 @@ function ObjectView({ item, close }: { item: Visit; close: () => void }) {
               ) : turned && forward ? (
                 <Link
                   className="text-link follow-number"
-                  to={'/museum/' + exhibit.id + '?view=bridge'}
+                  to={'/museum/' + exhibit.id + '?view=bridge' + (lightSky ? '&sky=light' : '')}
                   state={{ outside: true }}
                 >
                   {exhibit.id === TENANT ? 'Follow the address' : 'Follow the procession'}{' '}

@@ -33,17 +33,84 @@ const noise = /* glsl */ `
   }
 `
 
-// The horizon is sampled both on the sky and below the far limit of the
-// reflection buffer. They meet at the same elevation for a seamless water line.
-const landscape = /* glsl */ `
-  uniform sampler2D horizon;
-  vec3 mountain(vec3 d) {
-    float u=atan(d.x,-d.z)/3.14159265;
-    float a=abs(fract((u+.35)*.5)*2.-1.);
-    float altitude=atan(d.y,length(d.xz))*.68;
-    vec3 hill=texture2D(horizon,vec2(a,clamp(.352+altitude,.006,.976))).rgb;
-    vec3 high=mix(vec3(.211,.207,.19),vec3(.67,.769,.85),day);
-    return mix(hill,high,smoothstep(.45,.84,altitude));
+// The reflected sky and the water beyond the reflection buffer use the same
+// direction field. Measure the pixel footprint before wrapping into atlas cells.
+const voidSky = /* glsl */ `
+  uniform sampler2D glyphs;
+  uniform float time;
+  uniform float voidLight;
+  uniform vec3 voidHorizon;
+  const float tau = 6.2831853;
+  const float rowsPerRad = 86.5 / 1.5707963;
+
+  float skyLod(vec3 d) {
+    float pixel = max(length(dFdx(d)), length(dFdy(d)));
+    return clamp(log2(48. * rowsPerRad * pixel) - .35, 0., 3.);
+  }
+
+  vec3 cellSeed(vec2 id) {
+    vec3 p = fract(id.xyx * vec3(.1031,.1030,.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yzz) * p.zyx);
+  }
+
+  vec3 voidColor(vec3 d, float lod) {
+    if (d.y <= 0.) return voidHorizon;
+    float mist = sin(dot(d,vec3(4.,6.,-3.)) + .044*time)
+               * cos(dot(d,vec3(2.,-5.,7.)) - .031*time);
+    vec3 zenith = mix(vec3(3.,5.,5.), vec3(244.,247.,246.), voidLight) / 255.;
+    vec3 sky = mix(voidHorizon,zenith,1.-(1.-d.y)*(1.-d.y));
+    sky += .010 * mist * smoothstep(0.,.13,d.y);
+
+    // Equal angular steps from the zenith. A smooth displacement of the
+    // latitude lines moves the text together without tearing individual rows.
+    float radius = length(d.xz);
+    float flow = sin(dot(d,vec3(11.,-4.,8.)) + .15*time + 1.7*mist);
+    float r = atan(radius,d.y) * rowsPerRad + .68*flow*radius;
+    float row = floor(r + .5);
+    vec2 cell;
+    float column = 0.;
+    if (row == 0.) {
+      // One tangent-plane glyph at the pole, where longitude is undefined.
+      cell = d.xz * rowsPerRad * vec2(1.5,1.);
+    } else {
+      float ring = sin(row/rowsPerRad) * rowsPerRad;
+      float count = floor(tau * ring * 1.5 + .5);
+      float x = (atan(d.x,-d.z)/tau + .5) * count
+              + .27*sin(row*.41 + .11*time) + fract(row*.618);
+      column = mod(floor(x),count);
+      cell = vec2(fract(x)-.5,row-r);
+      // Project the innermost rings onto each letter's tangent plane.
+      if (row < 6.) {
+        float angle = cell.x * tau / count;
+        cell = vec2(1.5*r*sin(angle), row-r*cos(angle));
+      }
+    }
+
+    vec3 seed = cellSeed(vec2(column,row)+1.);
+    float tick = floor(time*(.045 + .085*seed.y) + seed.x);
+    float index = floor(fract(seed.z + tick*.381966) * 64.);
+    vec2 uv = vec2((index + .5 + clamp(cell.x,-.5,.5))/64., .5 + .75*cell.y);
+    float ink = textureLod(glyphs,uv,lod).a * (1.-smoothstep(.41,.5,abs(cell.x)));
+
+    // Broad, slow currents punctuated by shorter runs of luminous code.
+    float current = sin(dot(d,vec3(18.,32.,-14.)) - .29*time + 2.8*flow);
+    float ripple = sin(dot(d,vec3(-33.,55.,11.)) + .21*time + 3.*mist);
+    float wave = smoothstep(-.65,1.25,current + .58*ripple);
+    float run = smoothstep(.15,.95,sin(row*2.4 + 4.*flow + .17*time));
+    float density = .60 + .22*wave + .14*run;
+    float strength = (.30 + .36*seed.y + .34*run) * (.45 + .65*wave);
+    strength *= smoothstep(-.09,.09,density-seed.x) * smoothstep(0.,.019,d.y);
+
+    float hue = dot(d,vec3(6.,-8.,5.)) + .23*time + 1.6*mist;
+    vec3 sage = vec3(.255,.308,.273);
+    vec3 pewter = vec3(.343,.357,.363);
+    vec3 teal = vec3(.205,.296,.306);
+    vec3 pearl = vec3(.385,.362,.318);
+    vec3 sheen = mix(mix(sage,pewter,.5+.5*cos(hue)),
+                     mix(teal,pearl,.5+.5*sin(hue)),wave);
+    vec3 graphite = vec3(.435,.486,.462) + (sheen-vec3(.30))*.85;
+    return mix(sky, mix(sheen,graphite,voidLight), ink*strength);
   }
 `
 
@@ -100,7 +167,7 @@ export const wallFragment = /* glsl */ `
     vec3 toCam=cameraPosition-world;
     float camDist=length(toCam);
     vec3 V=toCam/max(.001,camDist);
-    float detailFade=exterior ? smoothstep(52.,14.,camDist) : 1.;
+    float detailFade=exterior ? smoothstep(105.,32.,camDist) : 1.;
     vec3 n=N;
     vec3 colour=vec3(0.);
     if(mapped){
@@ -267,7 +334,6 @@ export const floorShader = {
     textureMatrix: { value: null },
     slate: { value: null },
     stone: { value: null },
-    horizon: { value: null },
     day: { value: 0 },
     radius: { value: 0 },
     interval: { value: 0 },
@@ -278,7 +344,6 @@ export const floorShader = {
     floorRepeats: { value: null },
     floorStrengths: { value: null },
     floorInlays: { value: null },
-    time: { value: 0 },
   },
   vertexShader: /* glsl */ `
     uniform mat4 textureMatrix;
@@ -307,9 +372,8 @@ export const floorShader = {
     uniform float floorStrengths[6];
     uniform vec3 floorInlays[6];
     #endif
-    uniform float time;
     ${noise}
-    ${landscape}
+    ${voidSky}
     // The Reflector camera is below the plane, with its horizontal axis reversed.
     vec2 reflectionOffset(vec3 ray,vec3 V){
       ray.y=-ray.y;
@@ -350,6 +414,7 @@ export const floorShader = {
       diagonal=across?cell:cell.yx;
       vec3 V=normalize(cameraPosition-world);
       float view=abs(V.y);
+      float lod=skyLod(V);
       vec2 uv=reflection.xy/reflection.w;
       bool sea=!building || (edge<0. && (arm<.5 || abs(diagonal.y)>1.305 || abs(diagonal.x)<radius-.001));
       if(sea){
@@ -368,7 +433,7 @@ export const floorShader = {
         vec2 distorted=uv+reflectionOffset(ray,V)*vec2(.16,.22);
         vec3 image=texture2D(tDiffuse,distorted).rgb;
         // Absorption along the submerged view path leaves a muted teal scattering colour.
-        vec3 deep=mix(vec3(.038,.082,.094),vec3(.105,.225,.245),day);
+        vec3 deep=mix(vec3(.038,.082,.094),vec3(.235,.314,.326),voidLight);
         vec3 body=deep+vec3(.061,.087,.083)*exp(-.38/max(.01,incidence));
         vec3 reflected=mix(sRGBTransferEOTF(vec4(body,1.)).rgb,image,fresnel);
         vec3 water=sRGBTransferOETF(vec4(reflected,1.)).rgb;
@@ -379,9 +444,9 @@ export const floorShader = {
         float foam=1.-smoothstep(.015,.065,abs(shade-.078-.035*wash));
         water+=vec3(.68,.82,.8)*(.055*lap+.12*foam*contact*(.65+.35*wash));
         if(d>31.){
-          vec3 shore=mountain(vec3(ray.x,abs(ray.y),ray.z));
+          vec3 shore=voidColor(vec3(ray.x,abs(ray.y),ray.z), lod);
           water=mix(water,shore,smoothstep(31.,63.,d));
-          water=mix(water,mountain(-V),smoothstep(51.,68.,d));
+          water=mix(water,voidHorizon,smoothstep(51.,68.,d));
         }
         gl_FragColor=sRGBTransferEOTF(vec4(clamp(water,0.,1.),1.));
         #include <colorspace_fragment>
@@ -488,11 +553,11 @@ export const floorShader = {
 }
 
 export const skyFragment = /* glsl */ `
-  uniform float day;
-  ${landscape}
+  ${voidSky}
   varying vec3 world;
   void main() {
-    vec3 result=mountain(normalize(world-cameraPosition));
+    vec3 direction=normalize(world-cameraPosition);
+    vec3 result=voidColor(direction,skyLod(direction));
     ${output}
   }
 `

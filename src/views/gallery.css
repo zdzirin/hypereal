@@ -98,6 +98,7 @@
     display: inline-grid;
   }
 }
+.sky-mode[aria-pressed='true'],
 .mouse-mode[aria-pressed='true'] {
   color: var(--gold);
   background: color-mix(in srgb, var(--gold) 10%, transparent);
@@ -454,6 +455,7 @@
     padding-top: calc(18px + env(safe-area-inset-top));
   }
   .walk-tools {
+    flex-shrink: 0;
     gap: 0;
   }
   .walk-tools .icon-button {

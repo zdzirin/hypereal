@@ -76,16 +76,29 @@ Working backlog for future explorations, experiments, and upgrades. Open this `.
 - **Code touchpoints:** `server/publisher.ts` (`dueDate`, `runDaily`), `server/archive.ts`, `shared/rooms.ts`, `src/museum/labyrinth.ts`.
 - [ ] Decide how backward-dated exhibits slot into the labyrinth spatial layout and budget cap (`HYPEREAL_BUDGET_USD`).
 
-### Logo, Branding & Homepage Refresh
-- **Tags:** `#branding` `#design` `#ui`
-- **Idea:** Revisit the logo (`Mark`), visual identity, and threshold homepage (`src/views/Threshold.tsx`, `src/museum/approach.ts`) now that the museum's 3D design has evolved.
-- [ ] Audit current mark (`public/mark.svg`, `src/ui/Chrome.tsx`) and threshold imagery against the evolved gallery aesthetic.
+### Logo, Branding & Homepage Refresh → Grand Atrium Project
+- **Tags:** `#branding` `#design` `#ui` `#atrium`
+- **Project folder:** [[projects/atrium/atrium-brief|Grand Atrium & Landing Page Concept]] (v1 live in `src/museum/atrium.ts` + `src/views/Threshold.tsx`)
+- **Next Pass (Queued for 9:06 PM Astra Reset):**
+  - [ ] **Scale up the Atrium further:** Push monumental proportions even taller/wider so the rotunda feels truly colossal when walking inside.
+  - [ ] **Upgrade olive tree & hanging vines:** Generate bespoke high-craft **Nano Banana 3 botanical textures** (olive bark, crisp olive-leaf alpha atlas, hanging ivy curtain alpha atlas + normal maps) and refine branching/foliage silhouette.
+  - [ ] **Make the Atrium more interactive:** Interactive bronze monolith rows (hover/click each destination with live preview/highlight), subtle sound/light feedback on doors, interactive exhibition showcase/placards or seating/overlooks inside the rotunda.
+  - [ ] **Meld the Atrium & Exhibit Worlds (Continuous World):** Place the Grand Atrium physically at the origin of the museum ocean so when you walk out into the opening exhibition (`The Weight of Air`) and turn around across the water, **you can literally look back and see the colossal Grand Atrium rotunda rising in the distance** (and walk seamlessly back and forth between the Atrium and the exhibits!).
+  - [ ] **No unreachable decoy buildings:** Every distant pavilion visible across the water from the Grand Atrium should be a real, walkable exhibit (part of melding the Atrium & Exhibit worlds into one continuous walkable ocean — no fake background structures you can't reach).
+  - [ ] **Juicier Atrium wall textures:** Upgrade the Atrium's piers, arches, and coffered dome with bespoke **Nano Banana 3 board-formed architectural concrete + honed basalt PBR albedo & AI normal maps** so the masonry looks rich and tactile up close.
 
-### Holodeck / Matrix Deconstructing Exterior Between Exhibits
-- **Tags:** `#rendering` `#shaders` `#architecture` `#experiment`
-- **Idea:** Instead of investing further in a static photorealistic skybox, explore a Star Trek Holodeck / Matrix-inspired exterior environment that visually **deconstructs and reconstructs** (wireframe/grid reveal, dissolving geometry, materializing architecture) as the visitor walks between exhibits.
-- **Note (Dec 12, 2026):** Hold off on further skybox polish—pair this concept with per-exhibit atmospheres and non-Euclidean interiors when ready to prototype.
-- [ ] Prototype a holodeck grid / shader-dissolve transition between bridge crossings (`src/museum/world.ts`, `src/museum/shaders.ts`, `src/museum/shore.ts`).
+### Per-Exhibit Skyboxes + Matrix/ASCII Construct Cutouts & Transitions
+- **Tags:** `#rendering` `#shaders` `#architecture` `#experiment` `#atmosphere`
+- **Project folder:** [[projects/skybox-construct/skybox-construct-brief|Per-Exhibit Skyboxes & Matrix/ASCII Construct]] (Full-dome shimmering Dark/Light ASCII void live in `src/museum/voidSky.ts` + `src/museum/shaders.ts`)
+- **Next Pass (Queued for 9:06 PM Astra Reset):**
+  - [ ] **Per-exhibit bespoke skyboxes (`/editions/<day>/sky.webp` + Atrium skybox):** Generate a distinct atmospheric skybox for every exhibit (and the Grand Atrium) on the existing R2 pipeline.
+  - [ ] **Procedural flat 2D skybox cutouts / glitches:** Carve clean procedural 2D cutout windows/glitches directly into each exhibit's realistic skybox revealing the live shimmering ASCII void dome underneath.
+  - [ ] **Cool bridge transitions between exhibit skyboxes:** Rebase-invariant procedural cutout/unraveling transition across the ASCII void dome as you walk between exhibits (keeping pavilions 100% solid!).
+
+### Further LOD for Exterior Exhibit Side Textures (Kitty-Corner Visibility)
+- **Tags:** `#rendering` `#lod` `#materials` `#exterior`
+- **Observation (Dec 12, 2026):** Exhibits kitty-corner to you (`|u|=1, |v|=1`, ~45 m across the water) currently render only as flat untextured `Shore` color facades (`src/museum/world.ts` only mounts full `Chamber` meshes for center + direct 1-hop gated neighbors, and `detailFade` in `src/museum/shaders.ts` tapers off by `52 m`).
+- [ ] Extend exterior material LOD (`exterior.map` + `exterior.normal`) to cover the full surrounding `3×3` / diagonal kitty-corner ring (`hypot(u, v) <= 2.2`) via lightweight exterior-only facade shells or a `DataArrayTexture` on `Shore`, and extend `detailFade` range so kitty-corner pavilions show their real textures crisply across the water.
 
 ### Per-Exhibit Atmospheric Conditions
 - **Tags:** `#rendering` `#atmosphere` `#curation`

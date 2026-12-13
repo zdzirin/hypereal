@@ -12,10 +12,12 @@ import {
   Compass,
   Grid2x2,
   Hand,
+  Moon,
   Mouse,
   Move,
   RotateCcw,
   Scan,
+  Sun,
   Wind,
   X,
 } from 'lucide-react'
@@ -59,6 +61,13 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
   const currentId = useRef<string>(undefined)
   const lastSeen = useRef<{ id: string; index: number } | undefined>(undefined)
   const [search, setSearch] = useSearchParams()
+  const skyMode = search.get('sky') === 'light' ? 'light' : 'dark'
+  const skyQuery = skyMode === 'light' ? '?sky=light' : ''
+  const toggleSky = useCallback(() => {
+    const params = new URLSearchParams(search)
+    params.set('sky', skyMode === 'dark' ? 'light' : 'dark')
+    setSearch(params, { replace: true, state })
+  }, [search, setSearch, skyMode, state])
   const initialBridge = useRef(search.get('view') === 'bridge')
   initialBridge.current = search.get('view') === 'bridge'
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -93,7 +102,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     gate: (_side: Gate) => {},
   })
   const inspect = (index: number) => {
-    visitor.current?.setMouseMode(false)
+    visitor.current?.suspendMouseForViewer()
     const params = new URLSearchParams(search)
     params.set('work', exhibit.id + '.' + (index + 1))
     setSearch(params, { state: { fromArt: true } })
@@ -102,7 +111,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     inspect,
     gate: (side) => {
       const destination = tour.neighbours[side]
-      navigate(destination ? '/museum/' + destination.id : '/')
+      navigate(destination ? '/museum/' + destination.id + skyQuery : '/')
     },
   }
   useEffect(() => {
@@ -146,6 +155,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
             },
             entrance.current,
           )
+          visitor.current.setSkyMode(skyMode, true)
         }
         const initial = initialWork.current
         if (!currentId.current && initialBridge.current) {
@@ -178,8 +188,17 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     [],
   )
   useEffect(() => {
+    visitor.current?.setSkyMode(skyMode)
+  }, [skyMode])
+  useEffect(() => {
     visitor.current?.setPaused(paused)
+    if (!paused) visitor.current?.resumeMouseMode()
   }, [paused])
+  useEffect(() => {
+    const onViewerClose = () => visitor.current?.resumeMouseMode()
+    window.addEventListener('hypereal:viewer-close', onViewerClose)
+    return () => window.removeEventListener('hypereal:viewer-close', onViewerClose)
+  }, [])
   useEffect(() => {
     if (camera) visitor.current?.setMouseMode(false)
   }, [camera])
@@ -208,7 +227,8 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
   const steer = useCallback((x: number, y: number) => visitor.current?.steer(x, y), [])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (paused || !ready || failed || camera || e.altKey || e.metaKey || e.ctrlKey) return
+      if (paused || !ready || failed || camera || e.isComposing || e.altKey || e.metaKey || e.ctrlKey)
+        return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -231,6 +251,10 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
         e.preventDefault()
         visitor.current?.setMouseMode(!mouseModeRef.current)
       }
+      if (e.key.toLowerCase() === 'l' && !e.repeat) {
+        e.preventDefault()
+        toggleSky()
+      }
       if (e.key.toLowerCase() === 'c') {
         visitor.current?.setMouseMode(false)
         setCamera(true)
@@ -246,7 +270,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [paused, ready, focused, focus, navigate, camera, failed, supportsMouseMode])
+  }, [paused, ready, focused, focus, navigate, camera, failed, supportsMouseMode, toggleSky])
   const work = focused !== null ? exhibit.works[focused] : undefined
   const passage =
     facing && !work && !teaching ? tour.neighbours[facing]?.title || 'Return to entrance' : undefined
@@ -293,6 +317,18 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
           <div className="walk-tools">
             <SoundSwitch compact />
 
+            {ready && !failed && (
+              <button
+                className="icon-button sky-mode"
+                aria-label="Light void skybox"
+                aria-pressed={skyMode === 'light'}
+                aria-keyshortcuts="L"
+                title={skyMode === 'light' ? 'Switch to dark sky (L)' : 'Switch to light sky (L)'}
+                onClick={toggleSky}
+              >
+                {skyMode === 'light' ? <Moon /> : <Sun />}
+              </button>
+            )}
             {ready && !failed && supportsMouseMode && (
               <button
                 className="icon-button mouse-mode"
@@ -487,15 +523,22 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
             </p>
             <p>
               <Move />
-              Use W A S D to walk (hold Shift to sprint, Space to jump), the arrow keys to look, M
-              for the map and keys 1–6 to face an artwork.
+              Use W A S D to walk (hold Shift to sprint, Space to jump), the arrow keys to look, M for
+              the map and keys 1–6 to face an artwork.
+            </p>
+            <p>
+              <Sun />
+              <span>
+                Press <kbd>L</kbd> or use the sun or moon in the top bar to switch between dark and light
+                skies.
+              </span>
             </p>
             {supportsMouseMode && (
               <p>
                 <Mouse />
-                Press <kbd>F</kbd> or use Mouse mode in the top bar to look around without dragging
-                and walk with W A S D. Aim at a work or doorway and click to select it. Press Esc to
-                release the mouse.
+                Press <kbd>F</kbd> or use Mouse mode in the top bar to look around without dragging and
+                walk with W A S D. Aim at a work or doorway and click to select it. Press Esc to release
+                the mouse.
               </p>
             )}
             {ready && !failed && (
@@ -574,7 +617,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
               Find a numbered room <ArrowUpRight size={16} />
             </Link>
             {catalog.slice(0, visibleRooms).map((entry) => (
-              <Link key={entry.id} to={'/museum/' + entry.id} onClick={() => setPanel(null)}>
+              <Link key={entry.id} to={'/museum/' + entry.id + skyQuery} onClick={() => setPanel(null)}>
                 <Art work={entry.works[0]} />
                 <div>
                   <span className="eyebrow">

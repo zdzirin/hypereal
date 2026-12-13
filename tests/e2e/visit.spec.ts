@@ -70,6 +70,41 @@ test('walk a 3D room and cross a bridge', async ({ page, isMobile }) => {
   await page.getByRole('link', { name: 'Leave museum', exact: true }).click()
   await expect(page.locator('.threshold')).toBeVisible()
 })
+test('the void sky switches over the bridge and follows the visitor', async ({ page }) => {
+  const { default: sharp } = await import('sharp')
+  // Sample a patch above the silk, clear of the toolbar on both viewports.
+  const sky = async () => {
+    const { width, height } = page.viewportSize()!
+    const clip = { x: Math.floor(width / 2) - 60, y: Math.floor(height * 0.24), width: 120, height: 48 }
+    const { channels } = await sharp(await page.screenshot({ clip })).stats()
+    // Require visible ink as well as the correct background tone.
+    return channels[1].stdev > 2 ? channels[1].mean : NaN
+  }
+  const toggle = button(page, 'Light void skybox')
+  await page.goto('/museum/2026-12-11?view=bridge')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false', { timeout: 18000 })
+  await expect.poll(sky).toBeLessThan(50)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(sky).toBeGreaterThan(190)
+  await button(page, 'How to explore').click()
+  await page.keyboard.press('l')
+  await button(page, 'Continue').click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true', { timeout: 18000 })
+  await expect.poll(sky).toBeGreaterThan(190)
+  await button(page, 'Next room').click()
+  await expect(page).not.toHaveURL(/2026-12-11/)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('l')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(page).toHaveURL(/sky=dark/)
+  expect(
+    await page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.getContext('webgl2')!.getError()),
+  ).toBe(0)
+})
+
 test('addressed prints load across the archive boundary', async ({ page }) => {
   await page.goto('/rooms')
   await page.getByLabel('Room address').fill('000')
@@ -582,6 +617,22 @@ test('mouse mode enables first-person look and releases cleanly on Escape and ov
   await expect(button(page, 'Take photograph')).toBeVisible()
   await button(page, 'Close camera').click()
   await expect(mouseButton).toHaveAttribute('aria-pressed', 'false')
+
+  // Inspecting a painting while in mouse mode restores mouse mode when closing the viewer
+  await mouseButton.click()
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Digit1')
+  await expect(page.locator('.walk-select[aria-label^="Inspect"]')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'false')
+  await button(page, 'Close artwork').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(mouseButton).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.walk-select')).toHaveAccessibleName('Artworks')
 
   // Subsequent independent Escape leaves the museum normally
   await page.keyboard.press('Escape')

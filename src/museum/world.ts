@@ -3,6 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Artifact, Exhibition, Finish } from '../../shared/museum'
 import { atGate, type Placement, type Tile, type Tour } from './labyrinth'
+import { VoidSky, type SkyMode } from './voidSky'
 import { Shore } from './shore'
 import { Chamber } from './chamber'
 import { APOTHEM, INTERVAL, OCTANT, onAxis } from './plan'
@@ -119,6 +120,7 @@ export class World {
   private compact = matchMedia('(max-width: 900px), (pointer: coarse)').matches
   private stone: T.Texture
   private concrete: T.Texture
+  private voidSky = this.own(new VoidSky())
   private floor: Reflector
   private shore: Shore
   private entry = new T.Group()
@@ -133,10 +135,9 @@ export class World {
     this.update = update
     this.stone = this.texture('stone')
     this.concrete = this.texture('concrete')
-    this.scene.background = new T.Color('#35353a')
-    const panorama = this.texture('horizon-dark', false)
-    this.sky(false, panorama)
-    this.floor = this.pavement(false, panorama)
+    this.scene.background = this.voidSky.background
+    this.sky()
+    this.floor = this.pavement()
     this.shore = this.own(new Shore(this.scene))
     this.vista()
     this.connect(tour)
@@ -152,14 +153,17 @@ export class World {
   }
 
   connect(tour: Tour) {
-    const keep = new Map<string, { tile: Tile; exhibit: Exhibition }>()
-    const hang = (tile: Tile, exhibit: Exhibition) => {
+    const keep = new Map<string, { tile: Tile; exhibit: Exhibition; exteriorOnly: boolean }>()
+    const mounted = new Set<bigint>()
+    const hang = (tile: Tile, exhibit: Exhibition, exteriorOnly = false) => {
       const near = tile === tour.center
       const id = exhibit.id
-      keep.set(id, { tile, exhibit })
+      if (keep.has(id)) return
+      keep.set(id, { tile, exhibit, exteriorOnly })
+      mounted.add(tile.rank)
       let chamber = this.chambers.get(id)
       // After midnight a new exhibition can take the position next door.
-      if (chamber && !chamber.matches(tile.gates, exhibit.materials)) {
+      if (chamber && !chamber.matches(tile.gates, exhibit.materials, exteriorOnly)) {
         this.scene.remove(chamber.scene)
         chamber.dispose()
         chamber = undefined
@@ -174,6 +178,7 @@ export class World {
           update: this.update,
           lowRes: !near,
           compact: this.compact,
+          exteriorOnly,
           after: near ? undefined : this.center.ready,
         })
         this.chambers.set(id, chamber)
@@ -186,10 +191,17 @@ export class World {
         chamber.approach()
       }
     }
-    hang(tour.center, tour.exhibit)
+    hang(tour.center, tour.exhibit, false)
     for (const gate of tour.center.gates) {
       const room = tour.neighbours[gate]
-      if (room) hang(atGate(tour, gate)!, room)
+      if (room) hang(atGate(tour, gate)!, room, false)
+    }
+    // Mount lightweight textured exterior shells for diagonal / surrounding exhibits
+    // so kitty-corner pavilions across the water display their real materials.
+    for (const tile of tour.tiles) {
+      if (tile.exhibit?.materials?.exterior && !mounted.has(tile.rank)) {
+        hang(tile, tile.exhibit, true)
+      }
     }
     for (const [id, old] of this.chambers) {
       if (keep.has(id)) continue
@@ -199,9 +211,11 @@ export class World {
       this.floors.delete(id)
     }
     const uniforms = this.pavementMaterial.uniforms
-    this.shore.update(tour, uniforms.passages.value)
+    this.shore.update(tour, uniforms.passages.value, mounted)
     uniforms.floorLayers.value.fill(0)
-    for (const { tile, exhibit } of keep.values()) this.furnishFloor(tile, exhibit)
+    for (const { tile, exhibit, exteriorOnly } of keep.values()) {
+      if (!exteriorOnly) this.furnishFloor(tile, exhibit)
+    }
     this.syncFloorShader()
     this.connectInstallations(tour)
     const origin = tour.tiles.find((tile) => tile.rank === 0n)
@@ -245,8 +259,16 @@ export class World {
     if (this.lights) this.lights.visible = standard
   }
 
+  get skyTransitioning() {
+    return this.voidSky.transitioning
+  }
+
+  setSkyMode(mode: SkyMode, immediate = false) {
+    this.voidSky.setMode(mode, immediate)
+  }
+
   setTime(seconds: number) {
-    this.pavementMaterial.uniforms.time.value = seconds
+    this.voidSky.setTime(seconds)
     for (const work of this.installations.values()) work.setTime(seconds)
   }
 
@@ -255,36 +277,28 @@ export class World {
     return object
   }
 
-  private texture(name: string, repeat = true) {
+  private texture(name: string) {
     let done!: () => void
     this.jobs.push(
       new Promise<void>((resolve) => {
         done = resolve
       }),
     )
-    const sky = name.startsWith('horizon-')
-    const suffix = repeat && this.compact ? '-compact.webp' : sky ? '.webp?v=4k' : '.webp'
+    const suffix = this.compact ? '-compact.webp' : '.webp'
     const texture = this.own(
       new T.TextureLoader().load('/architecture/' + name + suffix, done, undefined, done),
     )
-    if (repeat) {
-      texture.wrapS = texture.wrapT = T.RepeatWrapping
-      texture.anisotropy = 4
-    } else {
-      texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping
-      texture.generateMipmaps = false
-      texture.minFilter = T.LinearFilter
-      texture.magFilter = T.LinearFilter
-    }
+    texture.wrapS = texture.wrapT = T.RepeatWrapping
+    texture.anisotropy = 4
     return texture
   }
 
-  private sky(light: boolean, panorama: T.Texture) {
+  private sky() {
     const sky = new T.Mesh(
       this.own(new T.SphereGeometry(94, 48, 24)),
       this.own(
         new T.ShaderMaterial({
-          uniforms: { horizon: { value: panorama }, day: { value: Number(light) } },
+          uniforms: this.voidSky.uniforms,
           vertexShader: surfaceVertex,
           fragmentShader: skyFragment,
           side: T.BackSide,
@@ -292,7 +306,8 @@ export class World {
         }),
       ),
     )
-    sky.renderOrder = -1
+    // Let opaque geometry reject hidden sky fragments in both camera passes.
+    sky.renderOrder = 1
     this.scene.add(sky)
   }
 
@@ -300,7 +315,7 @@ export class World {
     return this.floor.material as T.ShaderMaterial
   }
 
-  private pavement(light: boolean, panorama: T.Texture) {
+  private pavement() {
     const size = window.innerWidth < 750 ? 448 : 768
     const g = this.own(new T.PlaneGeometry(172, 172))
     const floor = this.own(
@@ -333,9 +348,8 @@ export class World {
     u.floorInlays.value = new Float32Array(6 * 3)
     u.floorInlays.value.set([0.81, 0.66, 0.42])
     u.slate.value = this.texture('slate')
-    u.horizon.value = panorama
+    Object.assign(u, this.voidSky.uniforms)
     u.stone.value = this.stone
-    u.day.value = Number(light)
     u.radius.value = APOTHEM
     u.interval.value = INTERVAL
     floor.rotation.x = -Math.PI / 2

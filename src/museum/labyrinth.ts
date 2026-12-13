@@ -16,7 +16,14 @@ export const DELTA: Record<Gate, [number, number]> = {
 export const doorWall: Record<Gate, number> = { 1: 1, [-1]: 5, 2: 3, [-2]: 7 }
 
 type Point = { u: bigint; v: bigint }
-export type Tile = { u: number; v: number; rank: bigint; gates: Gate[]; exteriorTint?: string }
+export type Tile = {
+  u: number
+  v: number
+  rank: bigint
+  gates: Gate[]
+  exteriorTint?: string
+  exhibit?: Exhibition
+}
 export type Tour = {
   exhibit: Exhibition
   outlook?: Outlook
@@ -102,6 +109,7 @@ export function explore(exhibit: Exhibition, catalog: Exhibition[]): Tour {
       if (index < 0n) continue
       const tile: Tile = { u, v, rank: index, gates: paths(point) }
       const room = index === rank ? exhibit : index < count ? catalog[Number(index)] : undefined
+      if (room) tile.exhibit = room
       if (room?.materials?.exteriorTint) tile.exteriorTint = room.materials.exteriorTint
       if (room?.artifact) installations.push({ id: room.id, tile, artifact: room.artifact })
       tiles.push(tile)

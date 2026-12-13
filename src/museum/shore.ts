@@ -91,9 +91,13 @@ export class Shore {
   private layer(geometry: T.BufferGeometry, total: number, material: T.Material = this.material) {
     const m = new T.InstancedMesh(geometry, material, total)
     m.frustumCulled = false
+    // Pre-allocate instanceColor so the facade shader always receives the attribute even when count is 0.
+    m.setColorAt(0, new T.Color('#ffffff'))
+    m.count = 0
+    m.visible = false
     return m
   }
-  update(tour: Tour, passages: Float32Array) {
+  update(tour: Tour, passages: Float32Array, mounted?: ReadonlySet<bigint>) {
     for (const layer of this.layers) layer.count = 0
     passages.fill(0)
     const base = new T.Matrix4(),
@@ -120,6 +124,7 @@ export class Shore {
     for (const { u, v, rank, gates, exteriorTint } of tour.tiles) {
       const { x, z } = onAxis(u * INTERVAL, v * INTERVAL)
       const full =
+        Boolean(mounted?.has(rank)) ||
         rank === tour.center.rank ||
         (Math.abs(u) + Math.abs(v) === 1 &&
           tour.center.gates.some((gate) => {
@@ -176,6 +181,7 @@ export class Shore {
       }
     }
     for (const layer of this.layers) {
+      layer.visible = layer.count > 0
       layer.instanceMatrix.needsUpdate = true
       if (layer.instanceColor) layer.instanceColor.needsUpdate = true
     }

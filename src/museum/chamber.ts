@@ -28,6 +28,7 @@ type ChamberOptions = {
   stone: T.Texture
   lowRes: boolean
   compact: boolean
+  exteriorOnly?: boolean
   after?: Promise<void>
   exhibit: Exhibition
   light: boolean
@@ -149,18 +150,22 @@ export class Chamber {
 
   constructor(options: ChamberOptions) {
     this.options = options
-    const { exhibit } = options
+    const { exhibit, exteriorOnly } = options
     this.finish = finish(exhibit.id)
     const { materials } = exhibit
     this.materialKey = JSON.stringify(materials)
     this.ceilingStyle = materials ? ceilings[materials.ceiling] : this.finish
-    this.wall = this.surface(materials?.wall)
+    this.wall = this.surface(exteriorOnly ? undefined : materials?.wall)
     this.exterior = this.surface(materials?.exterior)
     this.concrete = options.concrete
     this.stone = options.stone
-    this.ceiling()
-    exhibit.works.forEach((work, i) => this.hang(work, i))
-    for (const gate of options.gates) this.opening(gate)
+    if (exteriorOnly) {
+      this.exteriorShell()
+    } else {
+      this.ceiling()
+      exhibit.works.forEach((work, i) => this.hang(work, i))
+      for (const gate of options.gates) this.opening(gate)
+    }
     // Coalesce all the frames, mouldings and brass details by finish.
     for (const [colour, buffers] of this.trim) {
       const merged = mergeGeometries(buffers)
@@ -173,8 +178,12 @@ export class Chamber {
     })
   }
 
-  matches(gates: Gate[], materials: Exhibition['materials']) {
-    return this.gates.join() === gates.join() && this.materialKey === JSON.stringify(materials)
+  matches(gates: Gate[], materials: Exhibition['materials'], exteriorOnly = false) {
+    return (
+      Boolean(this.options.exteriorOnly) === exteriorOnly &&
+      this.gates.join() === gates.join() &&
+      this.materialKey === JSON.stringify(materials)
+    )
   }
 
   get gates() {
@@ -761,5 +770,61 @@ export class Chamber {
       0.01,
       { gate: side },
     )
+  }
+
+  /** Lightweight exterior-only pavilion shell for diagonal / nearby exhibits so
+   * kitty-corner rooms across the water display their real exterior textures. */
+  private exteriorShell() {
+    const { light, gates } = this.options
+    const doors = gates.map((g) => doorWall[g])
+    for (let k = 0; k < 8; k++) {
+      if (doors.includes(k)) continue
+      const wall = wallGroup(k * OCTANT)
+      this.scene.add(wall)
+      const material = this.plasterMaterial(wall, new T.Vector4(1, 1, 0, 0), 0)
+      this.mesh(wall, new T.PlaneGeometry(SPAN + 0.006, HEIGHT), material, 0, HEIGHT / 2, 0)
+    }
+    const casing = this.options.exhibit.materials?.exteriorTint ?? (light ? '#a49782' : '#282420')
+    for (const side of gates) {
+      const wall = wallGroup(heading(side))
+      this.scene.add(wall)
+      this.plaster(wall, undefined, 3.15)
+      this.plaster(wall, undefined, 0)
+      const tunnel = new T.CylinderGeometry(PORTAL, PORTAL, 3.15, 64, 1, true).rotateX(Math.PI / 2)
+      this.mesh(
+        wall,
+        tunnel,
+        new T.ShaderMaterial({
+          vertexShader: surfaceVertex,
+          fragmentShader: portalFragment,
+          side: T.DoubleSide,
+          uniforms: { stone: { value: this.stone }, day: { value: Number(light) }, depth: { value: 1 } },
+        }),
+        0,
+        LINTEL,
+        -1.575,
+      )
+      for (const s of [-1, 1]) {
+        const cheek = this.mesh(
+          wall,
+          new T.PlaneGeometry(3.15, HEIGHT),
+          this.plasterMaterial(wall, new T.Vector4(), 3.15, 3.15),
+          (s * SPAN) / 2,
+          HEIGHT * 0.5,
+          -1.575,
+        )
+        cheek.rotation.y = (s * Math.PI) / 2
+      }
+      this.box(wall, casing, SPAN, 0.06, 3.15, 0, HEIGHT - 0.022, -1.575)
+      this.detail(
+        wall,
+        new T.RingGeometry(PORTAL - 0.01, PORTAL + 0.035, 72).rotateY(Math.PI),
+        light ? '#d1b076' : '#b5905a',
+        0,
+        LINTEL,
+        -3.164,
+      )
+      this.box(wall, light ? '#a0825a' : '#896b47', SPAN, 0.018, 0.06, 0, HEIGHT - 0.107, -3.151)
+    }
   }
 }
