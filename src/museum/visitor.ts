@@ -125,6 +125,9 @@ export class Visitor {
   private get inHub() {
     return this.tour.exhibit === HUB
   }
+  private get minPitch() {
+    return this.inHub ? -Math.PI / 2 : -1.12
+  }
   private get ownsLock() {
     return document.pointerLockElement === this.canvas
   }
@@ -432,7 +435,7 @@ export class Visitor {
       if (pitchAxis) {
         this.pose.pitch = T.MathUtils.clamp(
           this.pose.pitch + pitchAxis * dt * 0.87,
-          this.locked ? -1.12 : -1,
+          this.inHub || this.locked ? this.minPitch : -1,
           this.locked ? 1.22 : 1,
         )
       }
@@ -892,7 +895,7 @@ export class Visitor {
     this.interrupt()
     this.select(null)
     this.pose.yaw += dx * speed
-    this.pose.pitch = T.MathUtils.clamp(this.pose.pitch - dy * speed, -1.12, 1.22)
+    this.pose.pitch = T.MathUtils.clamp(this.pose.pitch - dy * speed, this.minPitch, 1.22)
     this.request()
   }
   private onBlur = () => {
@@ -1147,7 +1150,7 @@ export class Visitor {
       point.lastY = e.clientY
       point.lastTime = e.timeStamp
       this.pose.yaw = this.pointer.yaw - dx * speed
-      this.pose.pitch = T.MathUtils.clamp(this.pointer.pitch + dy * speed, -1.12, 1.22)
+      this.pose.pitch = T.MathUtils.clamp(this.pointer.pitch + dy * speed, this.minPitch, 1.22)
       this.request()
     }
   }
@@ -1165,7 +1168,7 @@ export class Visitor {
       const yaw = this.pose.yaw + T.MathUtils.clamp(vx * 64, -0.27, 0.27)
       const pitch = T.MathUtils.clamp(
         this.pose.pitch + T.MathUtils.clamp(vy * 42, -0.13, 0.13),
-        -1.12,
+        this.minPitch,
         1.22,
       )
       this.glide({ ...this.pose, yaw, pitch }, 215, undefined, (t) => 1 - (1 - t) ** 3)

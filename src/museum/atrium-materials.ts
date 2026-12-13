@@ -1,3 +1,5 @@
+import { COPING_WIDTH, CROSS_HALF, VOID_RADIUS } from './plan'
+
 // Grade in display space, then match the exhibit renderer’s linear reflection buffer.
 const output = /* glsl */ `
   gl_FragColor=sRGBTransferEOTF(gl_FragColor);
@@ -117,7 +119,12 @@ void main(){
   float gate=exp(-.31*length(vec3(abs(axis.x)-4.,p.y-3.,abs(axis.y)-26.)));
   c+=tungsten*gate*(.29+.46*warmth[door])*(.68+.32*abs(n.x))*form;
   c+=sun*.065*pow(max(0.,dot(n,normalize(eye+vec3(-.38,.91,-.16)))),14.)*ao;
-  if(kind>.5 && kind<1.5){ // bronze
+  if(kind<-.5){ // Exposed concrete below the coping, in shadow under the bronze lip.
+    float depth=max(0.,-p.y);
+    float wash=(1.-.52*exp(-depth*13.))*exp(-depth*.85);
+    c=vec3(.29,.305,.32)*(.83+.59*day+.22*light)*form*wash*ao;
+    c+=vec3(.012,.016,.018);
+  }else if(kind>.5 && kind<1.5){ // bronze
     c=vec3(.215,.169,.128)*(.72+day*.4+grain+light*.4)*ao;
     c+=sun*(.24*pow(1.-abs(dot(eye,n)),3.)+.07*max(light,0.));
   }else if(kind>1.5 && kind<2.5){
@@ -175,7 +182,6 @@ void main(){
 
 // Called by the shared ocean reflector in rotunda-local coordinates.
 export const plaza = /* glsl */ `
-    uniform vec2 hub;
     uniform vec3 treeOrigin;
     uniform float warmth[4];
     uniform sampler2D basalt, basaltNormal, concrete;
@@ -194,7 +200,7 @@ const vec3 tungsten=vec3(1.,.68,.36);
     vec3 plaza(vec2 x, vec3 eye, vec2 uv){
       float well=distance(x,treeOrigin.xz);
       if(well<.82)discard;
-      float r=length(x), path=abs(x.x);
+      float r=length(x), path=min(abs(x.x),abs(x.y));
       float dist=length(eye);
 
       vec2 tileUV=x/4.16;
@@ -204,19 +210,8 @@ const vec3 tungsten=vec3(1.,.68,.36);
       vec3 n=normalize(vec3(relief.x*.48,1.,relief.y*.48));
       float patina=texture2D(concrete,x*.22).r-.64;
 
-      float basin=(1.-step(17.2,r))*step(2.6,path);
-      float water=basin;
-      vec2 w=x*vec2(.25,1.2);
-      vec2 ripple=texture2D(basalt,w*.44+time*.026).rg+texture2D(basalt,w*.73-time*.023).gr-.52;
-      vec2 warp=vec2(.031,.043)*ripple*water+vec2(.012,.023)*relief*(1.-water);
-      vec3 image=sRGBTransferOETF(texture2D(tDiffuse,uv+warp)).rgb;
+      vec3 image=sRGBTransferOETF(texture2D(tDiffuse,uv+vec2(.012,.023)*relief)).rgb;
       float fresnel=pow(1.-clamp(cameraPosition.y/dist,0.,1.),3.);
-      vec3 black=vec3(.014,.023,.028)+voidLight*.012;
-      vec3 tide=black+image*(.37+.36*fresnel)+ripple.x*.055;
-      tide*=1.-.55*basin*exp(-16.*min(abs(r-17.2),abs(path-2.6)));
-      vec2 gold=abs(fract(x/2.6+.5)-.5)*2.6;
-      float inlay=line(min(gold.x,gold.y),.009)*min(1.,.06/max(.001,fwidth(x.x)));
-      tide+=basin*vec3(.51,.34,.135)*(.42*inlay+.33*line(r-16.84,.015));
       vec2 tiles=x/vec2(1.15,.92);
       vec2 joint=abs(fract(tiles+.5)-.5);
       float cut=min(joint.x,joint.y);
@@ -226,13 +221,19 @@ const vec3 tungsten=vec3(1.,.68,.36);
       float sheen=pow(1.-clamp(dot(n,(eye)/dist),0.,1.),4.);
       rock+=sun*sheen*.053;
       rock+=sun*.1*pow(max(0.,dot(n,normalize((eye)/dist+vec3(-.33,.92,-.17)))),32.);
-      rock+=image*(.09+.22*fresnel+rough*.29);
+      float honed=1.-smoothstep(${VOID_RADIUS},${VOID_RADIUS + 2},r);
+      rock+=image*(.09+.22*fresnel+rough*.29)*(1.-.42*honed);
       rock*=1.-.42*line(cut,.007);
       rock+=sun*.039*line(cut-.013,.004);
-      float edge=1.-smoothstep(17.,17.4,r);
-      rock+=sun*.24*(line(path-2.53,.013)*edge+line(r-17.4,.014)*step(2.6,path));
-      float pool=exp(-pow(length(x-vec2(11.,3.))*.126,2.));
-      rock+=sun*(.155+.14*voidLight)*pool;
+      // A single offset contour turns both the inside corners and the arc junctions.
+      float edge=max(${CROSS_HALF}-path,r-${VOID_RADIUS});
+      rock*=1.-.44*exp(-max(0.,edge-${COPING_WIDTH})*12.);
+      vec3 brass=vec3(.80,.60,.32)*(.89+.13*voidLight+patina*.3);
+      float border=line(edge-${2 * COPING_WIDTH},.016);
+      float axis=line(r-1.72,.018)+line(r-1.61,.008)+line(r-.23,.012);
+      rock=mix(rock,brass,clamp(border+axis,0.,1.));
+      float wash=exp(-pow(length(x-vec2(11.,3.))*.126,2.));
+      rock+=sun*(.155+.14*voidLight)*wash;
       float bay=abs(fract(atan(x.x,-x.y)*1.90986+.5)-.5);
       float glow=0.;
       for(int i=0;i<4;i++){
@@ -244,7 +245,7 @@ const vec3 tungsten=vec3(1.,.68,.36);
       rock*=1.-.59*exp(-1.35*well)-.62*exp(-2.*length(x-vec2(-5.1,17.8)));
       rock*=1.-.6*exp(-abs(r-26.)-12.*(.5-bay));
       rock*=.46+.54*smoothstep(.92,1.03,well);
-      vec3 c=gradeHighlight(mix(rock,tide,water)+(hubHash(gl_FragCoord.xy)-.5)*.018);
+      vec3 c=gradeHighlight(rock+(hubHash(gl_FragCoord.xy)-.5)*.018);
       return c;
     }
 `

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { plaza } from './atrium-materials'
 import { WIDTH, WINDOW } from './labyrinth'
-import { HUB_RADIUS, INTERVAL, REVEAL } from './plan'
+import { CROSS_HALF, HUB_RADIUS, INTERVAL, REVEAL, VOID_RADIUS } from './plan'
 
 // Work in display colours for the hand-graded materials, then return to linear light
 // before the renderer writes to either the reflection buffer or the screen.
@@ -130,6 +130,7 @@ const voidSky = /* glsl */ `
   ${horizonUniforms}
   ${horizonFog}
   uniform sampler2D glyphs;
+  uniform vec2 hub;
   uniform float time;
   const float tau = 6.2831853;
   const float rowsPerRad = 126.0 / 1.5707963;
@@ -284,6 +285,13 @@ const voidSky = /* glsl */ `
   vec3 skyDome(vec3 d) {
     float pixel = max(.00001,max(length(dFdx(d)),length(dFdy(d))));
     float lod = clamp(log2(48.*rowsPerRad*pixel)-.52,0.,2.25);
+    // Mirror the glyph dome only beneath the rotunda. The floor and walls
+    // mask the cutouts. Rays beyond the ocean still see the panorama horizon.
+    if (d.y < 0. && cameraPosition.y > 0.) {
+      vec2 p = cameraPosition.xz - d.xz * (cameraPosition.y / d.y);
+      vec2 local = vec2(p.x-p.y,p.x+p.y)*.70710678 - hub;
+      if (length(local) < ${HUB_RADIUS}) return voidColor(vec3(d.x,-d.y,d.z),lod,1.);
+    }
     if (hasSkyA+hasSkyB == 0.) return voidColor(d,lod,0.);
     float radius = length(d.xz);
     float u = radius > .00001 ? fract(atan(d.x,-d.z)/tau+.5) : .5;
@@ -669,7 +677,6 @@ export const floorShader = {
     radius: { value: 0 },
     interval: { value: 0 },
     passages: { value: null },
-    hub: { value: new T.Vector2() },
     gridOrigin: { value: new T.Vector2() },
     floorMaps: { value: null },
     floorNormals: { value: null },
@@ -742,6 +749,7 @@ export const floorShader = {
       float reach=max(span.x,span.y);
       float side=min(span.x,span.y);
       float r=length(local);
+      if(r<${VOID_RADIUS} && side>${CROSS_HALF}) discard;
       bool causeway=side<=1.305 && reach<=${2 * INTERVAL - REVEAL};
       if(r<=${HUB_RADIUS} || causeway){
         vec3 eye=cameraPosition-world;

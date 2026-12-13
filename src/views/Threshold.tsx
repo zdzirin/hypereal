@@ -252,7 +252,7 @@ export function Threshold() {
               <span>
                 WASD move · O oculus · {locked ? 'Esc release mouse' : 'Drag or F look · Esc title'}
               </span>
-              <span>Drag to look · Tap to walk · Tap pool rim to look up</span>
+              <span>Drag to look · Tap to walk · Tap outer rim to look up</span>
             </p>
           </div>
         </div>

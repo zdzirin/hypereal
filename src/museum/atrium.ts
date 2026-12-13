@@ -1,6 +1,18 @@
 import * as T from 'three'
 import { directory, tree, wellRadius, radial, northLintel, doors } from './atrium-landmark'
-import { HALF_BRIDGE, REVEAL, INTERVAL, axisOf, lateral, onAxis, heading, type Pose } from './plan'
+import {
+  COPING_WIDTH,
+  CROSS_HALF,
+  VOID_RADIUS,
+  HALF_BRIDGE,
+  REVEAL,
+  INTERVAL,
+  axisOf,
+  lateral,
+  onAxis,
+  heading,
+  type Pose,
+} from './plan'
 
 const { PI } = Math
 const { clamp } = T.MathUtils
@@ -9,12 +21,12 @@ export const portals = [-2, 1, -1, 2] as const
 export function hero(aspect: number, parallax: T.Vector2) {
   const portrait = aspect < 0.92
   return {
-    ...onAxis(parallax.x * 0.17 + (portrait ? 0.66 : 0), portrait ? 29.4 : 25.2),
-    height: portrait ? 1.92 : 2.2,
+    ...onAxis(parallax.x * 0.17, 21.5),
+    height: 21.5,
     yaw: heading(-2) + parallax.x * 0.009,
-    pitch: (portrait ? 0.63 : 0.543) + parallax.y * 0.009,
-    fov: portrait ? clamp(135 - aspect * 20, 120, 127) : clamp(104 + (1.6 - aspect) * 6, 101, 109),
-    shift: portrait ? 0 : 0.07,
+    pitch: (portrait ? -0.67 : -0.755) + parallax.y * 0.009,
+    fov: clamp((2 * Math.atan((portrait ? 0.75 : 1.2) / aspect) * 180) / PI, 80, 125),
+    shift: portrait ? 0 : 0.18,
   }
 }
 export function landing(): Pose {
@@ -25,14 +37,16 @@ export function local(p: { x: number; z: number }) {
   return new V(axisOf(p), 0, lateral(p))
 }
 const handoff = 2 * INTERVAL - REVEAL
-const outer = 25.42,
-  pool = 17.32,
-  bridge = 2.46
+const outer = 25.42
+const clearance = COPING_WIDTH + 0.05
+const terrace = VOID_RADIUS + clearance
+const bridge = CROSS_HALF - clearance
+const sideDistance = (v: T.Vector3) => Math.min(Math.abs(v.x), Math.abs(v.z))
 export const walkable = (v: T.Vector3) =>
-  (v.length() <= outer + 0.001 && (Math.abs(v.x) <= bridge || v.length() >= pool - 0.001)) ||
+  (v.length() <= outer + 0.001 && (sideDistance(v) <= bridge + 1e-8 || v.length() >= terrace - 1e-8)) ||
   (Math.max(Math.abs(v.x), Math.abs(v.z)) >= 25 &&
     Math.max(Math.abs(v.x), Math.abs(v.z)) <= handoff &&
-    Math.min(Math.abs(v.x), Math.abs(v.z)) <= HALF_BRIDGE)
+    sideDistance(v) <= HALF_BRIDGE + 1e-8)
 const obstacles = [
   { center: tree, radius: wellRadius },
   { center: directory, radius: 0.64 },
@@ -49,27 +63,50 @@ export function atriumStep(from: Pose, to: { x: number; z: number }) {
     next[side] = clamp(next[side], -HALF_BRIDGE, HALF_BRIDGE)
   } else next.clampLength(0, outer)
   if (!walkable(next)) {
-    if (Math.abs(prev.x) <= bridge && Math.abs(prev.z) < pool) next.x = clamp(next.x, -bridge, bridge)
-    else next.setLength(pool)
+    // Slide along the nearest straight or circular face of the cutout.
+    if (terrace - next.length() < sideDistance(next) - bridge) next.setLength(terrace)
+    else next[side] = clamp(next[side], -bridge, bridge)
   }
   for (const { center, radius } of obstacles) {
-    if (next.distanceTo(center) < radius) next.sub(center).setLength(radius).add(center)
+    if (next.distanceTo(center) < radius) {
+      if (next.equals(center)) next.copy(prev)
+      next.sub(center).setLength(radius).add(center)
+    }
   }
   if (!walkable(next)) next.copy(prev)
   return onAxis(next.x, next.z)
 }
 
-// Only compute a route on a floor click. Visibility edges include both bridge
-// entrances, so a destination across the water needn't require a whole lap.
+// Clip the segment to the two open half-planes of each quadrant. Only
+// the portion outside BOTH strips can intersect the excluded disk.
+function crossesVoid(a: T.Vector3, b: T.Vector3) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z
+  const nearest = -(a.x * dx + a.z * dz) / (dx * dx + dz * dz || 1)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      let start = 0,
+        end = 1
+      for (const [offset, delta] of [
+        [sx * a.x - bridge, sx * dx],
+        [sz * a.z - bridge, sz * dz],
+      ]) {
+        if (delta > 1e-8) start = Math.max(start, -offset / delta)
+        else if (delta < -1e-8) end = Math.min(end, -offset / delta)
+        else if (offset <= 1e-8) end = 0
+      }
+      if (end <= start + 1e-8) continue
+      const t = clamp(nearest, start, end)
+      if (Math.hypot(a.x + t * dx, a.z + t * dz) < terrace - 1e-8) return true
+    }
+  }
+  return false
+}
+
+// Only compute a route on a floor click. The inner corners allow turns
+// between adjacent arms without a detour around the terrace.
 export function pathTo(start: T.Vector3, end: T.Vector3) {
-  const nodes = [
-    start,
-    end,
-    new V(0, 0, 18.6),
-    new V(0, 0, -18.6),
-    ...doors.map(({ angle }) => radial(angle, 25.32)),
-  ]
-  for (let i = 0; i < 32; i++) nodes.push(radial((i * PI) / 16, 21.3))
+  if (!walkable(start) || !walkable(end)) return []
   const point = new V()
   const segment = new T.Line3()
   const visible = (a: T.Vector3, b: T.Vector3) => {
@@ -85,17 +122,18 @@ export function pathTo(start: T.Vector3, end: T.Vector3) {
     for (const { center, radius } of obstacles)
       if (segment.closestPointToPoint(center, true, point).distanceTo(center) < radius - 0.01)
         return false
-    // The excluded area is the part of the disk on either side of the strip.
-    // Test the closest point and the two intersections with the strip edges.
-    segment.closestPointToPoint(new V(), true, point)
-    if (!walkable(point)) return false
-    if (b.x !== a.x)
-      for (const side of [-bridge, bridge]) {
-        const t = (side - a.x) / (b.x - a.x)
-        if (t > 0 && t < 1 && point.lerpVectors(a, b, t).length() < pool) return false
-      }
-    return true
+    return !crossesVoid(a, b)
   }
+  if (visible(start, end)) return [end]
+  const nodes = [
+    start,
+    end,
+    new V(),
+    ...doors.map(({ angle }) => radial(angle, terrace)),
+    ...doors.map(({ angle }) => radial(angle, 25.32)),
+  ]
+  for (const x of [-bridge, bridge]) for (const z of [-bridge, bridge]) nodes.push(new V(x, 0, z))
+  for (let i = 0; i < 32; i++) nodes.push(radial((i * PI) / 16, 21.3))
   const cost = nodes.map((_, i) => (i ? Infinity : 0)),
     via: number[] = []
   const pending = new Set(nodes.keys())
@@ -156,6 +194,7 @@ export function atriumHit(world: T.Ray) {
     }
   }
   if (!ground) return null
-  if (Math.abs(ground.length() - 17.2) < 0.54 && Math.abs(ground.x) > 2.56) return { door: doors.length }
+  const rim = ground.length() - VOID_RADIUS
+  if (rim >= 0 && rim < clearance && sideDistance(ground) > CROSS_HALF) return { door: doors.length }
   return walkable(ground) ? { ground } : null
 }

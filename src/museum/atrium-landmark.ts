@@ -1,12 +1,13 @@
 import * as T from 'three'
 import * as shaders from './atrium-materials'
+import { COPING_WIDTH, CROSS_HALF, VOID_RADIUS } from './plan'
 
 const { PI, sin, cos } = Math
 const { lerp } = T.MathUtils
 const bay = PI / 6
 const V = T.Vector3
 export const radial = (a: number, r: number, y = 0) => new V(sin(a) * r, y, -cos(a) * r)
-export const tree = new V(7.15, 0, 16.65)
+export const tree = new V(7.65, 0, 18.05)
 export const wellRadius = 0.94
 const uplights = [0.18, 2.27, 3.88].map((angle) => radial(angle, 0.72, -0.027))
 export const directory = new V(-5.1, 0, 17.8)
@@ -425,13 +426,49 @@ function fixtures(g: Batch, labels: Batch) {
   g.box(0, 1.22, 0, 1.08, 2.44, 0.24, 1, 0.92)
   g.box(0, 0.05, 0, 1.19, 0.1, 0.35, 1, 0.55)
   for (let i = 0; i < 4; i++) plaque(0, 2.08 - i * 0.257, 0.122, 1.07, 0.255, i, i + 5)
-  g.place()
-  for (const s of [-1, 1]) g.box(s * 2.603, 0.018, 0, 0.038, 0.07, 34.0, 1, 1.45)
-  for (let i = 0; i < 240; i++) {
-    const a = (i * PI) / 120,
-      b = ((i + 1) * PI) / 120
-    if (Math.abs(sin((a + b) / 2)) * 17.2 < 2.6) continue
-    g.quad(radial(a, 17.17), radial(b, 17.17), radial(b, 17.25, 0.045), radial(a, 17.25, 0.045), 1, 1.34)
+  for (let i = 0; i < 4; i++) {
+    g.place(new V(), (i * PI) / 2)
+    voidRim(g)
+  }
+}
+
+// Sweep a closed profile around one cutout. Both offsets solve the exact
+// line/circle junction so the bronze cap shares its mitres with the stone.
+function voidRim(g: Batch) {
+  const contour = (offset: number) => {
+    const w = CROSS_HALF - offset
+    const r = VOID_RADIUS + offset
+    const a = Math.asin(w / r)
+    const arc = Array.from({ length: 97 }, (_, i) => radial(lerp(a, PI / 2 - a, i / 96), r))
+    return [new V(w, 0, -w), ...arc]
+  }
+  const lip = contour(0)
+  const back = contour(COPING_WIDTH)
+  const at = (v: T.Vector3, y: number) => v.clone().setY(y)
+  let u = 0
+  for (let i = 0; i < lip.length; i++) {
+    const j = (i + 1) % lip.length
+    const a = lip[i],
+      b = lip[j],
+      c = back[j],
+      d = back[i]
+    const end = u + a.distanceTo(b)
+    const bottom = -3.2
+    g.quad(at(a, bottom), at(b, bottom), at(b, 0.07), at(a, 0.07), -1, 0.62, 1, [
+      u,
+      bottom,
+      end,
+      bottom,
+      end,
+      0.07,
+      u,
+      0.07,
+    ])
+    g.quad(at(d, -0.01), at(c, -0.01), at(c, 0.07), at(d, 0.07), -1)
+    g.quad(at(a, 0.07), at(b, 0.07), at(b, 0.095), at(a, 0.095), 1, 1.22)
+    g.quad(at(a, 0.095), at(b, 0.095), at(c, 0.095), at(d, 0.095), 1, 1.36)
+    g.quad(at(d, 0.095), at(c, 0.095), at(c, 0.07), at(d, 0.07), 1, 1.22)
+    u = end
   }
 }
 

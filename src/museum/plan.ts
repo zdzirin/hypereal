@@ -71,6 +71,10 @@ export function constrain(point: { x: number; z: number }) {
 
 export const INTERVAL = 32
 export const HUB_RADIUS = 29.5
+// Inner edges of the coping, measured in the rotunda's cardinal frame.
+export const VOID_RADIUS = 17.2
+export const CROSS_HALF = 2.6
+export const COPING_WIDTH = 0.105
 export const REVEAL = APOTHEM + 3.15
 export const CAUSEWAY = 2 * INTERVAL - HUB_RADIUS - REVEAL
 export function span(tour: Tour, side: Gate) {

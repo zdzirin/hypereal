@@ -25,6 +25,7 @@ export class VoidSky {
   readonly background = new T.Color().copy(dark).convertSRGBToLinear()
   readonly uniforms = {
     glyphs: { value: glyphAtlas() },
+    hub: { value: new T.Vector2(1000, 1000) },
     time: { value: 0 },
     voidLight: { value: 0 },
     voidHorizon: { value: dark.clone() },

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Scene, InstancedMesh } from 'three'
+import { Scene, InstancedMesh, Ray, Vector3 } from 'three'
 import { opening } from '../server/opening'
 import { studiesFor } from '../shared/rooms'
 import {
@@ -17,6 +17,9 @@ import {
   rankAt,
 } from '../src/museum/labyrinth'
 import {
+  CROSS_HALF,
+  VOID_RADIUS,
+  onAxis,
   span,
   along,
   arrival,
@@ -30,6 +33,8 @@ import {
   THRESHOLD,
   wrap,
 } from '../src/museum/plan'
+import { atriumHit, atriumStep, local, pathTo, walkable } from '../src/museum/atrium'
+import { directory, tree, wellRadius } from '../src/museum/atrium-landmark'
 import { Shore } from '../src/museum/shore'
 
 test('the winding path is continuous, every turn reversible and all six frames have walls', () => {
@@ -59,6 +64,82 @@ test('the winding path is continuous, every turn reversible and all six frames h
     for (const { wall } of frames) assert.ok(!gates.some((gate) => doorWall[gate] === wall))
   }
   assert.deepEqual([...kinds].sort(), [2, 3, 4])
+})
+
+function floorHit(x: number, z: number) {
+  const p = onAxis(x, z)
+  return atriumHit(new Ray(new Vector3(p.x, 1.72, p.z), new Vector3(0, -1, 0)))
+}
+
+function step(x: number, z: number, dx: number, dz: number) {
+  return local(atriumStep({ ...onAxis(x, z), yaw: 0, pitch: 0 }, onAxis(x + dx, z + dz)))
+}
+
+test('the four basalt arms meet at a walkable center with straight routes between opposite doors', () => {
+  for (const gate of GATES) {
+    const end = local(gatePoint(gate, 25.32))
+    const start = end.clone().negate()
+    assert.deepEqual(pathTo(start, end), [end])
+    for (const offset of [-2.4, 0, 2.4]) {
+      for (let d = 0; d <= 24; d += 0.25) {
+        const p = local(gatePoint(gate, d, offset))
+        assert.ok(walkable(p))
+        assert.ok(floorHit(p.x, p.z)?.ground)
+      }
+    }
+  }
+})
+
+test('all four holes reject floor clicks and stop movement along both sides and the arc', () => {
+  for (const x of [-1, 1])
+    for (const z of [-1, 1]) {
+      for (const d of [3, 8, (VOID_RADIUS - 0.03) / Math.SQRT2]) {
+        const hole = new Vector3(x * d, 0, z * d)
+        assert.equal(walkable(hole), false)
+        assert.equal(floorHit(hole.x, hole.z), null)
+        assert.deepEqual(pathTo(new Vector3(), hole), [])
+      }
+      const a = step(2.4 * x, 8 * z, 0.7 * x, 0.3 * z)
+      const b = step(8 * x, 2.4 * z, 0.3 * x, 0.7 * z)
+      assert.ok(walkable(a) && walkable(b))
+      assert.ok(a.x * x >= 2.4 && a.x * x < CROSS_HALF && Math.abs(a.z * z - 8.3) < 1e-6)
+      assert.ok(b.z * z >= 2.4 && b.z * z < CROSS_HALF && Math.abs(b.x * x - 8.3) < 1e-6)
+      const arc = step(12.4 * x, 12.4 * z, -0.5 * x, -0.5 * z)
+      assert.ok(walkable(arc) && arc.length() > VOID_RADIUS && arc.length() < VOID_RADIUS + 0.25)
+    }
+})
+
+test('turning between adjacent arms never clips a hole, including near the inside corners', () => {
+  for (const x of [-1, 1])
+    for (const z of [-1, 1]) {
+      for (const offset of [0, 2.4]) {
+        const start = new Vector3(x * 10, 0, z * offset)
+        const end = new Vector3(x * offset, 0, z * 10)
+        const route = pathTo(start, end)
+        assert.equal(route.at(-1), end)
+        assert.ok(route.some((p) => Math.max(Math.abs(p.x), Math.abs(p.z)) < CROSS_HALF))
+        let from = start
+        for (const to of route) {
+          for (let i = 0; i <= 100; i++)
+            assert.ok(walkable(new Vector3().lerpVectors(from, to, i / 100)))
+          from = to
+        }
+      }
+    }
+})
+
+test('the terrace encircles the cross and keeps both fixtures clear of its curbs', () => {
+  for (let i = 0; i < 360; i++) {
+    const a = (i * Math.PI) / 180
+    assert.ok(walkable(new Vector3(22 * Math.cos(a), 0, 22 * Math.sin(a))))
+  }
+  for (const [p, radius] of [
+    [tree, wellRadius],
+    [directory, 0.64],
+  ] as const) {
+    assert.ok(p.length() - radius > VOID_RADIUS + 0.2)
+    assert.ok(Math.min(Math.abs(p.x), Math.abs(p.z)) - radius > CROSS_HALF)
+  }
 })
 
 test('all four causeways are reversible across midnight with identical physical midpoints', () => {
