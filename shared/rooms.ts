@@ -271,25 +271,19 @@ export function getExhibition(catalog: Exhibition[], id?: string) {
   return /^r(0|[1-9]\d*)$/.test(id) ? studiesFor(id) : catalog.find((entry) => entry.id === id)
 }
 
-// The first wall stays familiar. New exhibitions open on the far side of
-// the first bridge. Keep the public catalogue in its own chronological order.
 export const ENTRANCE = '2026-12-11'
 export const TENANT = '2026-12-04'
 export const PROCESSION = '2026-12-03'
-export function walkOrder(catalog: Exhibition[]) {
-  const primary = catalog.find((show) => show.id === ENTRANCE)
-  if (!primary) return catalog
-  const order = [primary, ...catalog.filter((show) => show !== primary)]
-  // Two permanent installations are always within a turn of the first
-  // bridge. The other rooms follow the dates as the labyrinth grows.
-  for (const [id, slot] of [
-    [PROCESSION, 2],
-    [TENANT, 3],
-  ] as const) {
-    const from = order.findIndex((show) => show.id === id)
-    if (from > slot) order.splice(slot, 0, ...order.splice(from, 1))
+
+// Catalogue pagination is chronological. The permanent wings keep their
+// coordinates when a new daily edition arrives at the north entrance.
+export function wings(catalog: Exhibition[]) {
+  const north = catalog.filter((show) => show.id > ENTRANCE)
+  return {
+    [-2]: north.length ? north : catalog.slice(0, 1),
+    1: catalog.filter((show) => show.id <= ENTRANCE && show.id > TENANT),
+    [-1]: catalog.filter((show) => show.id <= TENANT),
   }
-  return order
 }
 
 // Follow the given order through the archive and on into numbered rooms.

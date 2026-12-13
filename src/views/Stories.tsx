@@ -1,7 +1,7 @@
 import { ArrowRight, Grid2x2Plus, Shuffle } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ENTRANCE, PROCESSION, TENANT, randomRoom, roomAddress, walkOrder } from '../../shared/rooms'
+import { ENTRANCE, PROCESSION, TENANT, randomRoom, roomAddress } from '../../shared/rooms'
 import { useMuseum } from '../state'
 import { Footer } from '../ui/Catalogue'
 import { LongArrow, Mark } from '../ui/Chrome'
@@ -99,11 +99,11 @@ export function About() {
         <section>
           <h2>Getting lost</h2>
           <p>
-            Two bridges leave{' '}
-            <Link to={'/museum/' + walkOrder(catalog)[0].id}>the entrance gallery</Link>. The east bridge
-            leads to the newest exhibition. If you take the south bridge instead, a woman has left a red
-            chair in a boarding house. Follow it through the six paintings of{' '}
-            <Link to={'/museum/' + TENANT}>The Last Tenant</Link>. Keep the receipts.
+            Four bridges leave the Grand Atrium. Walk north to{' '}
+            <Link to={'/museum/' + catalog[0].id}>today’s exhibition</Link> or east to the opening
+            collection. Across the west bridge, a woman has left a red chair in a boarding house. Follow
+            it through the six paintings of <Link to={'/museum/' + TENANT}>The Last Tenant</Link>. Keep
+            the receipts.
           </p>
           <p>
             Across the water from the boarding house, a procession is setting out in the dark. The
@@ -112,7 +112,7 @@ export function About() {
             will have moved deeper into the <Link to="/exhibitions">archive</Link>.
           </p>
           <p>
-            The bridges continue into the <Link to="/rooms">infinite wing</Link>. Here a word or number
+            The south bridge leads to the <Link to="/rooms">infinite wing</Link>. Here a word or number
             is enough to locate a room. A set of mathematical rules draws the prints anew on every visit,
             following the same instructions each time. The <Link to="/rooms/picture">picture index</Link>{' '}
             goes a step further. Draw a pattern and its stitches give you the address of the room where
@@ -147,11 +147,7 @@ export function About() {
             needed.
           </p>
         </section>
-        <Link
-          to={'/museum/' + walkOrder(catalog)[0].id}
-          state={{ entry: true }}
-          className="button primary"
-        >
+        <Link to={'/museum/' + catalog[0].id} state={{ entry: true }} className="button primary">
           Enter museum <LongArrow />
         </Link>
       </article>

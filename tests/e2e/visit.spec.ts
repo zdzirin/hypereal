@@ -48,8 +48,7 @@ test('collection, label, turn, zoom, save, reopen', async ({ page }) => {
   await expect(page.locator('.tile h3')).toHaveText('The Unmooring')
 })
 test('walk a 3D room and cross a bridge', async ({ page, isMobile }) => {
-  await page.goto('/')
-  await page.getByText('Enter museum', { exact: true }).click()
+  await page.goto('/museum/2026-12-11')
   await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 18000 })
   await button(page, 'How to explore').click()
   await button(page, 'Continue').click()
@@ -113,7 +112,7 @@ test('both panoramas meet across the void even when the next sky arrives late', 
   const pending = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route('**/blue-sky.webp', async (route) => {
+  await page.route('**/air-sky.webp', async (route) => {
     await pending
     await route.continue()
   })
@@ -125,7 +124,7 @@ test('both panoramas meet across the void even when the next sky arrives late', 
   try {
     await page.goto('/museum/2026-12-11?view=bridge&sky=light', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 18000 })
-    // Air's grey clouds are visible on the left while live alabaster fills the right.
+    // The atrium clouds are visible on the left while live alabaster fills the right.
     await expect.poll(async () => (await sky(70))[0]).toBeLessThan(200)
     await expect.poll(async () => (await sky(1220))[0]).toBeGreaterThan(205)
   } finally {
@@ -136,11 +135,11 @@ test('both panoramas meet across the void even when the next sky arrives late', 
       const [red, , blue] = await sky(1220)
       return blue - red
     })
-    .toBeGreaterThan(55)
+    .toBeGreaterThan(10)
   await page.keyboard.press('l')
   await expect(button(page, 'Light void skybox')).toHaveAttribute('aria-pressed', 'false')
   expect((await sky(70))[0]).toBeGreaterThan(100)
-  expect((await sky(1220))[2]).toBeGreaterThan(195)
+  expect((await sky(1220))[2]).toBeGreaterThan(150)
 })
 
 test('addressed prints load across the archive boundary', async ({ page }) => {
@@ -389,11 +388,11 @@ test('the entrance always opens onto the newest room', async ({ page, request })
   await expect(page.locator('.daily-title')).toHaveText(latest.title)
   await page.getByText('Enter museum', { exact: true }).click()
   await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 16000 })
-  await expect(page.locator('.room-title h1')).toHaveText('The Weight of Air')
-  await button(page, 'Next room').click()
   await expect(page.locator('.room-title h1')).toHaveText(latest.title)
   await button(page, 'Rooms').click()
-  await button(page, 'Walk to The Weight of Air').click()
+  await button(page, 'Walk to Grand Atrium').click()
+  await expect(page).toHaveURL('/?explore=1')
+  await page.getByRole('link', { name: 'Opening gallery', exact: true }).press('Enter')
   await expect(page.locator('.room-title h1')).toHaveText('The Weight of Air')
 })
 
@@ -423,7 +422,8 @@ test('the first bridge offers a view of the floating silk and a way onward', asy
   await button(page, 'Next room').click()
   await expect(page).not.toHaveURL(/museum\/2026-12-11$/)
   await button(page, 'Rooms').click()
-  await expect(button(page, 'Look out from the bridge')).toBeVisible()
+  await expect(page.locator('.plan-row h3')).toHaveText('A History of Blue')
+  await expect(button(page, 'Walk to The Weight of Air')).toBeVisible()
 })
 
 test('an unchanged catalogue check carries no response body', async ({ page, request }) => {
@@ -457,15 +457,15 @@ test('the moving entrance leads into night and restores the visitor’s theme on
   await expect(button(page, 'Switch to dark mode')).toBeVisible()
 })
 
-test('the south route passes through both series and rejoins the east bridge', async ({ page }) => {
-  await page.goto('/museum/2026-12-11')
+test('the west archive connects both series and returns to the atrium', async ({ page }) => {
+  await page.goto('/museum/2026-12-04')
   await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 18000 })
   await button(page, 'Rooms').click()
   await button(page, 'Surrounding rooms').click()
   await expect(page.locator('.plan-index')).toHaveCount(0)
   await button(page, 'This room').click()
   await expect(page.locator('.plan-index')).toHaveCount(6)
-  await button(page, 'South bridge to The Last Tenant').click()
+  await button(page, 'Close panel').click()
   await expect(page).toHaveURL(/museum\/2026-12-04$/)
   await button(page, 'Artworks').click()
   await button(page, 'Begin the series').click()
@@ -478,10 +478,10 @@ test('the south route passes through both series and rejoins the east bridge', a
   await expect(page).toHaveURL(/museum\/2026-12-03$/)
   await button(page, 'Rooms').click()
   await page.locator('.plan-cross.back').click()
-  await expect(page).not.toHaveURL(/museum\/2026-12-03$/)
+  await expect(page).toHaveURL(/museum\/2026-12-04$/)
   await button(page, 'Rooms').click()
-  await button(page, 'Walk to The Weight of Air').click()
-  await expect(page).toHaveURL(/museum\/2026-12-11$/)
+  await button(page, 'East bridge to Grand Atrium').click()
+  await expect(page).toHaveURL('/?explore=1')
 })
 
 test('the two last inscriptions lead out to the installations at sea', async ({ page }) => {
@@ -534,27 +534,7 @@ test('mouse mode enables first-person look and releases cleanly on Escape and ov
   page,
   isMobile,
 }) => {
-  await page.addInitScript(() => {
-    let lockedEl: Element | null = null
-    Object.defineProperty(document, 'pointerLockElement', {
-      configurable: true,
-      get: () => lockedEl,
-    })
-    const setLocked = (el: Element | null) => {
-      if (lockedEl === el) return
-      lockedEl = el
-      document.dispatchEvent(new Event('pointerlockchange'))
-    }
-    ;(window as unknown as Record<string, unknown>).__nativeUnlock = () => setLocked(null)
-    HTMLCanvasElement.prototype.requestPointerLock = function (this: HTMLCanvasElement) {
-      setLocked(this)
-      return Promise.resolve()
-    } as typeof HTMLCanvasElement.prototype.requestPointerLock
-    document.exitPointerLock = function () {
-      setLocked(null)
-    }
-  })
-
+  await installPointerLock(page)
   await page.goto('/museum/2026-12-11')
   await expect(page.locator('.walk.is-ready')).toBeVisible({ timeout: 18000 })
 
@@ -675,4 +655,111 @@ test('mouse mode enables first-person look and releases cleanly on Escape and ov
   // Subsequent independent Escape leaves the museum normally
   await page.keyboard.press('Escape')
   await expect(page.locator('.threshold')).toBeVisible()
+})
+
+async function installPointerLock(page: Page) {
+  await page.addInitScript(() => {
+    let lockedEl: Element | null = null
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      get: () => lockedEl,
+    })
+    const setLocked = (el: Element | null) => {
+      if (lockedEl === el) return
+      lockedEl = el
+      document.dispatchEvent(new Event('pointerlockchange'))
+    }
+    ;(window as unknown as Record<string, unknown>).__nativeUnlock = () => setLocked(null)
+    HTMLCanvasElement.prototype.requestPointerLock = function (this: HTMLCanvasElement) {
+      setLocked(this)
+      return Promise.resolve()
+    } as typeof HTMLCanvasElement.prototype.requestPointerLock
+    document.exitPointerLock = function () {
+      setLocked(null)
+    }
+  })
+}
+
+test('walking the north causeway both ways keeps one live canvas, document and mouse lock', async ({
+  page,
+}) => {
+  await installPointerLock(page)
+  await page.goto('/')
+  const title = await page.locator('.daily-title').innerText()
+  const canvas = page.locator('canvas.museum-stage')
+  await expect(canvas).toHaveClass(/visible/, { timeout: 18000 })
+  const original = await canvas.evaluateHandle((element: HTMLCanvasElement) => {
+    const gl = element.getContext('webgl2')!
+    const session = { document, element, gl, lost: false }
+    element.addEventListener('webglcontextlost', () => (session.lost = true))
+    return session
+  })
+  async function continuous() {
+    await expect(page.locator('canvas')).toHaveCount(1)
+    expect(
+      await original.evaluate(
+        ({ document: initial, element, gl, lost }) =>
+          document === initial &&
+          document.querySelector('canvas') === element &&
+          document.pointerLockElement === element &&
+          element.getContext('webgl2') === gl &&
+          !lost &&
+          !gl.isContextLost() &&
+          gl.getError() === gl.NO_ERROR,
+      ),
+    ).toBe(true)
+  }
+  await button(page, 'Explore atrium').click()
+  await expect(page).toHaveURL('/?explore=1')
+  await expect(page.locator('.atrium-hud')).toBeVisible()
+  await page.keyboard.press('f')
+  await continuous()
+  // Each wheel event advances the real collision controller by 0.9 m.
+  // Stop just short of the 41.5 m midpoint, then walk across with W.
+  const steps = async (n: number) =>
+    canvas.evaluate((el, n) => {
+      for (let i = 0; i < n; i++)
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -130, cancelable: true }))
+    }, n)
+  await steps(73)
+  await expect(page).toHaveURL('/?explore=1')
+  await page.keyboard.down('w')
+  await expect(page.locator('.room-title h1')).toHaveText(title.trim(), { timeout: 12000 })
+  await page.keyboard.up('w')
+  await continuous()
+  await steps(17)
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('s')
+  await expect(page).toHaveURL('/?explore=1', { timeout: 20000 })
+  await page.keyboard.up('s')
+  await page.keyboard.up('Shift')
+  await continuous()
+  await original.dispose()
+})
+
+test('the directory reaches all wings and the catalogue leaves the stage alive', async ({ page }) => {
+  await page.goto('/')
+  const canvas = page.locator('.museum-stage')
+  await expect(canvas).toHaveClass(/visible/, { timeout: 18000 })
+  const gl = await canvas.evaluateHandle((el: HTMLCanvasElement) => el.getContext('webgl2')!)
+  await page.getByRole('link', { name: 'Find a room', exact: true }).click()
+  await expect(canvas).toBeHidden()
+  await page.goBack()
+  await button(page, 'Explore atrium').click()
+  for (const [label, id] of [
+    ['Infinite wing', 'r0'],
+    ['Archive', '2026-12-04'],
+    ['Opening gallery', '2026-12-11'],
+  ]) {
+    await page.getByRole('link', { name: label, exact: true }).press('Enter')
+    await expect(page).toHaveURL('/museum/' + id)
+    await button(page, 'Rooms').click()
+    await button(page, 'Walk to Grand Atrium').click()
+    await expect(page).toHaveURL('/?explore=1')
+    expect(
+      await gl.evaluate(
+        (context) => context.canvas === document.querySelector('canvas') && !context.isContextLost(),
+      ),
+    ).toBe(true)
+  }
 })

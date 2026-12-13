@@ -2,15 +2,19 @@ import * as T from 'three'
 import { isSeries } from '../../shared/museum'
 import type { Subject } from './chamber'
 import type { SkyMode } from './voidSky'
+import { atriumHit, atriumStep, hero, landing, local, pathTo, portals } from './atrium'
 import { World } from './world'
-import { OPPOSITE, type Gate, type Tour } from './labyrinth'
+import { HUB, OPPOSITE, type Gate, type Tour } from './labyrinth'
 import { placeSound, ringWork } from '../sound'
 import { postcard } from './postcard'
 import {
   APOTHEM,
   EYE,
   HANG,
-  INTERVAL,
+  HUB_RADIUS,
+  CAUSEWAY,
+  span,
+  onAxis,
   THRESHOLD,
   axisOf,
   arrival,
@@ -42,6 +46,8 @@ export type Guide = {
   hover: (target: Subject | null) => void
   orient: (yaw: number, facing?: Gate) => void
   mouseMode: (active: boolean) => void
+  prompt: (index: number) => void
+  moved: () => void
 }
 
 type Flight = {
@@ -110,11 +116,20 @@ export class Visitor {
   private resumingLock = false
   stick = { x: 0, y: 0 }
 
+  private entering = false
+  private title = false
+  private heroMix = 0
+  private parallax = new T.Vector2()
+  private aim = new T.Vector2()
+  private highlighted = -1
+  private get inHub() {
+    return this.tour.exhibit === HUB
+  }
   private get ownsLock() {
     return document.pointerLockElement === this.canvas
   }
 
-  constructor(canvas: HTMLCanvasElement, tour: Tour, guide: Guide, enter = false) {
+  constructor(canvas: HTMLCanvasElement, tour: Tour, guide: Guide, title = false) {
     this.canvas = canvas
     this.tour = tour
     this.guide = guide
@@ -125,8 +140,10 @@ export class Visitor {
     })
     if (!context) throw new Error('WebGL 2 is unavailable')
     this.renderer = new T.WebGLRenderer({ canvas, context })
-    this.room = this.makeRoom(enter)
-    this.pose = origin(canvas.clientWidth < canvas.clientHeight)
+    this.room = this.makeRoom()
+    this.title = title
+    this.heroMix = Number(title)
+    this.pose = this.inHub ? landing() : origin(canvas.clientWidth < canvas.clientHeight)
     this.resize()
     this.observer = new ResizeObserver(this.resize)
     this.observer.observe(canvas)
@@ -139,6 +156,15 @@ export class Visitor {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault(), opts)
     canvas.addEventListener('wheel', this.onWheel, { ...opts, passive: false })
     canvas.addEventListener('webglcontextlost', this.onContextLost, opts)
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!this.title || this.reduced.matches || this.paused) return
+        this.aim.set((2 * e.clientX) / window.innerWidth - 1, 1 - (2 * e.clientY) / window.innerHeight)
+        this.request()
+      },
+      opts,
+    )
     window.addEventListener('keydown', this.onKeyDown, opts)
     window.addEventListener('keyup', this.onKeyUp, opts)
     window.addEventListener('blur', this.onBlur, opts)
@@ -148,13 +174,12 @@ export class Visitor {
     document.addEventListener('mousemove', this.onMouseLook, opts)
   }
 
-  private makeRoom(enter = false) {
+  private makeRoom() {
     const room = new World(this.tour, this.request, this.renderer)
     room.setSkyMode(this.skyMode, true)
     void room.ready.then(() => {
       if (!this.active || room !== this.room) return
       this.ready = true
-      if (enter && !this.reduced.matches && !this.paused) this.arrive(1, true)
       this.guide.ready()
       this.request()
     })
@@ -167,15 +192,66 @@ export class Visitor {
     this.request()
   }
 
+  setTitle(title: boolean) {
+    if (this.title === title) return
+    this.title = title
+    this.entering = false
+    this.flight = undefined
+    this.exiting = false
+    this.stop()
+    this.highlighted = -1
+    if (title) this.setMouseMode(false)
+    else {
+      this.pose = landing()
+      ringWork('atrium', 5)
+    }
+    if (this.reduced.matches) this.heroMix = Number(title)
+    this.request()
+  }
+
+  highlightEntrance(value: boolean) {
+    this.highlighted = value ? 0 : -1
+    this.request()
+  }
+
+  enter() {
+    this.setTitle(false)
+    this.entering = true
+    this.exiting = true
+    this.glide(
+      { ...gatePoint(-2, span(this.tour, -2).middle), yaw: heading(-2), pitch: 0.03 },
+      1850,
+      () => this.cross(-2),
+      (p) => p * p * (2.7 - 1.7 * p),
+    )
+  }
+
+  contemplate() {
+    if (!this.inHub || this.title) return
+    this.interrupt()
+    this.stop()
+    const { x, z } = this.pose
+    const distance = Math.hypot(x, z)
+    this.glide(
+      {
+        ...this.pose,
+        yaw: distance < 0.1 ? this.pose.yaw : Math.atan2(-x, z),
+        pitch: Math.atan2(58 - 1.72, distance) - 0.065,
+      },
+      1500,
+    )
+  }
+
   replace(tour: Tour) {
-    const changed = tour.exhibit.id !== this.tour.exhibit.id
+    const changed = tour.exhibit.id !== this.tour.exhibit.id || tour.center.key !== this.tour.center.key
     const old = this.tour
     this.tour = tour
     if (!changed) {
       this.room.connect(tour)
+      this.guide.focus(this.current)
       // A new catalogue can alter the plan while a visitor is inside. Don't
       // leave the camera standing in the water if a passage moved at midnight.
-      if (old.center.gates.join() !== tour.center.gates.join()) {
+      if (!this.inHub && old.center.gates.join() !== tour.center.gates.join()) {
         this.interrupt()
         const gate = bridgeAt(this.pose)
         if (this.current !== null) this.pose = this.framed(this.current)
@@ -186,21 +262,30 @@ export class Visitor {
     }
     this.flight = undefined
     this.clearHover()
-    if (changed) this.select(null)
+    this.select(null)
+    this.highlighted = -1
+    this.title = false
+    this.entering = false
+    this.heroMix = 0
+    this.lastWorkClick = undefined
     const side = this.crossing
     const crossing = side && old.neighbours[side]?.id === tour.exhibit.id
     this.crossing = undefined
     this.room.connect(tour)
-    if (this.ready) this.guide.ready()
     if (crossing) {
-      const shift = gatePoint(side, INTERVAL)
+      const shift = gatePoint(side, span(old, side).length)
       this.pose.x -= shift.x
       this.pose.z -= shift.z
-      if (this.exiting) this.arrive(side, false)
+      if (this.exiting) {
+        this.exiting = false
+        if (this.inHub)
+          this.glide({ ...this.pose, ...gatePoint(side, -22) }, 1500, undefined, (p) => p * (2 - p))
+        else this.arrive(side)
+      }
     } else {
       this.exiting = false
       this.stop()
-      if (changed) this.pose = origin(this.camera.aspect < 1)
+      this.pose = this.inHub ? landing() : origin(this.camera.aspect < 1)
     }
     this.request()
   }
@@ -210,12 +295,12 @@ export class Visitor {
     const h = this.canvas.clientHeight
     if (!w || !h) return
     this.camera.aspect = w / h
-    this.camera.fov = T.MathUtils.clamp(
+    this.galleryFov = T.MathUtils.clamp(
       (2 * Math.atan(1.045 / this.camera.aspect) * 180) / Math.PI,
       47,
       76,
     )
-    this.camera.updateProjectionMatrix()
+    this.syncCamera()
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(5_500_000 / (w * h))))
     this.renderer.setSize(w, h, false)
     if (this.current !== null) {
@@ -252,9 +337,40 @@ export class Visitor {
     if (this.active && !this.frame && !this.paused) this.frame = requestAnimationFrame(this.draw)
   }
 
+  private galleryFov = 55
   private syncCamera() {
-    this.camera.position.set(this.pose.x, EYE + this.jumpY, this.pose.z)
-    this.camera.rotation.set(this.pose.pitch, -this.pose.yaw, 0, 'YXZ')
+    const camera = this.camera
+    const pose = this.pose
+    const hubGate = this.tour.center.hubGate
+    // Use physical distance to the plaza on BOTH sides of the rebase.
+    const d = this.inHub
+      ? depth(pose)
+      : hubGate
+        ? span(this.tour, hubGate).length - along(hubGate, pose)
+        : Infinity
+    const k = smooth((d - HUB_RADIUS) / CAUSEWAY)
+    const mix = smooth(this.heroMix)
+    const h = hero(camera.aspect, this.parallax)
+    const { lerp } = T.MathUtils
+    camera.position.set(
+      lerp(pose.x, h.x, mix),
+      lerp(lerp(1.72, EYE, k) + this.jumpY, h.height, mix),
+      lerp(pose.z, h.z, mix),
+    )
+    camera.rotation.set(
+      lerp(pose.pitch, h.pitch, mix),
+      -pose.yaw - wrap(h.yaw - pose.yaw) * mix,
+      0,
+      'YXZ',
+    )
+    camera.fov = lerp(lerp(camera.aspect < 0.92 ? 88 : 76, this.galleryFov, k), h.fov, mix)
+    if (mix) {
+      const w = this.canvas.clientWidth,
+        hgt = this.canvas.clientHeight
+      camera.setViewOffset(w, hgt, -h.shift * w * mix, 0, w, hgt)
+    } else if (camera.view?.enabled) camera.clearViewOffset()
+    else camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
   }
 
   private draw = (now: number) => {
@@ -264,10 +380,32 @@ export class Visitor {
     const elapsed = now - this.clock
     const dt = Math.min(0.05, elapsed * 0.001)
     this.clock = now
+    if (this.title) this.parallax.lerp(this.aim, 1 - Math.exp(-dt * 3.4))
+    if (this.heroMix !== Number(this.title)) {
+      this.heroMix = T.MathUtils.clamp(this.heroMix + (this.title ? dt : -dt) / 0.75, 0, 1)
+      this.request()
+    }
+    if (this.inHub) {
+      const warmth = this.room.atrium.warmth.value
+      portals.forEach((gate, i) => {
+        const door = gatePoint(gate, 26.1)
+        const near =
+          1 - T.MathUtils.smoothstep(Math.hypot(this.pose.x - door.x, this.pose.z - door.z), 1.6, 6.5)
+        warmth[i] = T.MathUtils.lerp(
+          warmth[i],
+          Math.max(Number(i === this.highlighted), this.title ? 0 : near),
+          this.reduced.matches ? 1 : 1 - Math.exp(-8 * dt),
+        )
+      })
+    }
     if (this.flight) {
       // Match the walking time step on a bridge. A long frame while furnishing
       // the next room must not skip a section of the pose-driven sky wave.
-      if (this.flight.start !== undefined && elapsed > 50 && depth(this.pose) > THRESHOLD)
+      if (
+        this.flight.start !== undefined &&
+        elapsed > 50 &&
+        depth(this.pose) > (this.inHub ? HUB_RADIUS : THRESHOLD)
+      )
         this.flight.start += elapsed - 50
       this.flight.start ??= now
       const { start, duration, from, to, after, curve, ease } = this.flight
@@ -327,16 +465,20 @@ export class Visitor {
     this.syncCamera()
     if (this.ready) {
       const facing =
-        !this.flight && !this.crossing && !this.exiting && this.current === null
+        !this.inHub && !this.flight && !this.crossing && !this.exiting && this.current === null
           ? sightline(
               this.pose,
               { ...direction(this.pose.yaw), y: Math.tan(this.pose.pitch) },
               this.tour.center.gates,
               1.61,
+              this.tour.center.hubGate,
             )
           : undefined
       this.guide.orient(this.pose.yaw, facing)
-      placeSound(this.tour.exhibit.id, smooth((depth(this.pose) - 5) / 5.7))
+      placeSound(
+        this.title ? '' : this.tour.exhibit.id,
+        this.inHub ? smooth((depth(this.pose) - 24) / 6) : smooth((depth(this.pose) - 5) / 5.7),
+      )
       this.room.setTime(this.reduced.matches ? 0 : now * 0.001)
       this.room.setPose(this.pose, this.tour)
       if (this.room.skyTransitioning) {
@@ -370,20 +512,22 @@ export class Visitor {
   private walk(strafe: number, advance: number) {
     if (this.exiting) return
     const f = direction(this.pose.yaw)
-    const next = limitStep(
-      this.pose,
-      {
-        x: this.pose.x + advance * f.x - strafe * f.z,
-        z: this.pose.z + advance * f.z + strafe * f.x,
-      },
-      this.tour.center.gates,
-    )
+    const to = {
+      x: this.pose.x + advance * f.x - strafe * f.z,
+      z: this.pose.z + advance * f.z + strafe * f.x,
+    }
+    const next = this.inHub
+      ? atriumStep(this.pose, to)
+      : limitStep(this.pose, to, this.tour.center.gates)
     if (this.crossing) return
     Object.assign(this.pose, next)
-    if (depth(this.pose) > INTERVAL / 2) {
-      this.crossing = nearest(this.pose)
-      this.guide.gate(this.crossing)
-    }
+    const gate = nearest(this.pose)
+    if (depth(this.pose) > span(this.tour, gate).middle) this.cross(gate)
+  }
+
+  private cross(side: Gate) {
+    this.crossing = side
+    this.guide.gate(side)
   }
 
   private select(index: number | null) {
@@ -403,14 +547,20 @@ export class Visitor {
     this.clearHover()
     this.request()
   }
-  private arrive(side: Gate, first: boolean) {
-    const series = isSeries(this.tour.exhibit)
-    const curve = arrival(this.camera.aspect < 1, side, first, series)
+  private arrive(side: Gate) {
+    const series = isSeries(this.tour.exhibit) || !!this.tour.center.hubGate
+    const curve = arrival(
+      this.camera.aspect < 1,
+      side,
+      false,
+      series,
+      span(this.tour, OPPOSITE[side]).middle,
+    )
     const angle = Math.abs(wrap(curve(1).yaw - curve(0).yaw))
     this.exiting = false
     this.pose = curve(0)
     this.flight = {
-      duration: this.reduced.matches ? 0 : first ? 2350 : Math.max(1920, 1230 + angle * 683),
+      duration: this.reduced.matches ? 0 : Math.max(1920, 1230 + angle * 683),
       from: this.pose,
       to: curve(1),
       curve,
@@ -419,6 +569,7 @@ export class Visitor {
   }
   private interrupt() {
     this.flight = undefined
+    if (this.inHub && !this.title) this.guide.moved()
     this.exiting = false
   }
   focus(index: number, immediate = false) {
@@ -462,7 +613,8 @@ export class Visitor {
     this.select(null)
     this.clearHover()
     const { side, view: viewpoint } = this.tour.outlook
-    const view = (t: number) => bridgeView(side, t, viewpoint, this.camera.aspect)
+    const view = (t: number) =>
+      bridgeView(side, t, viewpoint, this.camera.aspect, span(this.tour, side).middle)
     const to = view(1)
     if (immediate || this.reduced.matches) {
       this.pose = to
@@ -490,17 +642,22 @@ export class Visitor {
     const step = (u: number, duration: number, then: () => void, ease?: (t: number) => number) => {
       this.glide({ yaw, pitch: 0.03, ...gatePoint(side, u) }, duration, then, ease)
     }
-    const cross = () => {
-      const home = !this.tour.neighbours[side]
+    const { middle } = span(this.tour, side)
+    const cross = () =>
       step(
-        home ? 11.43 : INTERVAL / 2,
-        home ? 1450 : Math.max(340, (1260 * (INTERVAL / 2 - along(side, this.pose))) / 9),
-        () => {
-          this.crossing = side
-          this.guide.gate(side)
-        },
-        home ? undefined : (p) => p * p * (2 - p),
+        middle,
+        Math.max(340, 125 * (middle - along(side, this.pose))),
+        () => this.cross(side),
+        (p) => p * p * (2 - p),
       )
+    if (this.inHub) {
+      if (
+        along(side, this.pose) > 25 &&
+        Math.hypot(this.pose.x, this.pose.z) - along(side, this.pose) < 0.025
+      )
+        cross()
+      else this.routeTo(local(gatePoint(side, 25.32)), cross, yaw)
+      return
     }
     if (along(side, this.pose) > THRESHOLD) {
       if (Math.abs(wrap(yaw - this.pose.yaw)) > 0.92)
@@ -508,11 +665,33 @@ export class Visitor {
       else cross()
     } else this.returnInside(() => step(APOTHEM - 0.46, 920, cross))
   }
+  private routeTo(end: T.Vector3, after?: () => void, yaw = this.pose.yaw) {
+    const route = pathTo(local(this.pose), end)
+    const next = () => {
+      const node = route.shift()
+      if (!node) {
+        after?.()
+        return
+      }
+      const { x, z } = onAxis(node.x, node.z)
+      this.glide(
+        { ...this.pose, x, z, yaw, pitch: after ? 0.03 : this.pose.pitch },
+        Math.max(250, Math.hypot(x - this.pose.x, z - this.pose.z) * 105),
+        next,
+      )
+    }
+    if (route.length) next()
+    else this.exiting = false
+  }
+
   setPaused(paused: boolean) {
     if (this.paused === paused) return
     this.paused = paused
     if (paused) {
       this.pausedAt = performance.now()
+      cancelAnimationFrame(this.frame)
+      clearTimeout(this.timer)
+      this.frame = 0
       this.resumingLock = false
       this.releaseLock(true)
       this.stop()
@@ -532,7 +711,13 @@ export class Visitor {
     this.releaseLock(true)
   }
   resumeMouseMode() {
-    if (!this.resumeMousePending || !this.active || !this.ready || this.crossing || this.guide.composing())
+    if (
+      !this.resumeMousePending ||
+      !this.active ||
+      !this.ready ||
+      this.crossing ||
+      this.guide.composing()
+    )
       return
     if (
       this.locked ||
@@ -724,10 +909,11 @@ export class Visitor {
   }
   private onContextLost = () => {
     this.setMouseMode(false)
+    this.setPaused(true)
     this.guide.lost()
   }
   steer(x: number, y: number) {
-    if (this.paused || this.crossing) return
+    if ((x || y) && (this.title || this.entering || this.paused || this.crossing)) return
     this.stick = { x, y }
     if (x || y) {
       this.interrupt()
@@ -787,8 +973,21 @@ export class Visitor {
   }
   private pickAt(ndc: T.Vector2) {
     this.ray.setFromCamera(ndc, this.camera)
+    if (this.inHub) {
+      const hit = atriumHit(this.ray.ray)
+      if (!hit) return null
+      if (hit.door !== undefined)
+        return { subject: { atrium: hit.door } as Subject, point: this.ray.ray.origin }
+      return { subject: { floor: true } as Subject, point: hit.ground }
+    }
     if (bridgeAt(this.pose)) {
-      const gate = sightline(this.pose, this.ray.ray.direction, this.tour.center.gates)
+      const gate = sightline(
+        this.pose,
+        this.ray.ray.direction,
+        this.tour.center.gates,
+        undefined,
+        this.tour.center.hubGate,
+      )
       if (gate) return { subject: { gate } as Subject, point: this.ray.ray.origin }
     }
     const hit = this.ray.intersectObjects(this.room.targets, false)[0]
@@ -805,27 +1004,51 @@ export class Visitor {
     return { subject, point: hit.point }
   }
   private updateHover(item: Subject | null) {
-    const target = item && 'work' in item ? item.work : item && 'gate' in item ? item.gate + 9 : -1
+    const target =
+      item && 'atrium' in item
+        ? item.atrium
+        : item && 'work' in item
+          ? item.work
+          : item && 'gate' in item
+            ? item.gate + 9
+            : -1
     if (target !== this.target) {
       this.target = target
-      this.guide.hover(target === -1 ? null : item)
+      if (this.inHub) {
+        this.highlighted = target
+        this.guide.prompt(target)
+        if (target >= 0) ringWork('atrium', target)
+        this.request()
+      } else this.guide.hover(target === -1 ? null : item)
     }
     return target
   }
   private clearHover = () => {
     if (this.target !== -1) {
-      this.target = -1
-      this.guide.hover(null)
+      this.updateHover(null)
     }
     if (!this.locked) this.canvas.style.cursor = 'grab'
   }
   private activate(hit: { subject: Subject; point: T.Vector3 } | null) {
     if (!hit) return
     const { subject, point } = hit
+    if (this.inHub) {
+      this.interrupt()
+      this.stop()
+      if ('atrium' in subject) {
+        if (subject.atrium === portals.length) this.contemplate()
+        else this.exit(portals[subject.atrium])
+      } else {
+        const dest = onAxis(point.x, point.z)
+        const side = nearest(dest)
+        if (depth(dest) >= span(this.tour, side).middle) this.exit(side)
+        else this.routeTo(point)
+      }
+      return
+    }
     if ('work' in subject) {
       const now = performance.now()
-      const rapid =
-        this.lastWorkClick?.work === subject.work && now - this.lastWorkClick.at < 480
+      const rapid = this.lastWorkClick?.work === subject.work && now - this.lastWorkClick.at < 480
       if (this.current === subject.work || rapid) {
         this.lastWorkClick = undefined
         this.suspendMouseForViewer()
@@ -841,7 +1064,7 @@ export class Visitor {
       this.lastWorkClick = undefined
       this.select(null)
       const gate = bridgeAt(point)
-      if (gate && depth(point) >= INTERVAL * 0.5) {
+      if (gate && depth(point) >= span(this.tour, gate).middle) {
         this.exit(gate)
         return
       }
@@ -861,8 +1084,15 @@ export class Visitor {
       this.escapeGuard = false
       this.escapeHeld = false
     }
-    if (this.paused || e.button !== 0 || this.pointer || this.crossing) return
-    if (!this.locked && this.resumeMousePending && this.ready && !this.exiting && !this.guide.composing()) {
+    if (this.title || this.entering || this.paused || e.button !== 0 || this.pointer || this.crossing)
+      return
+    if (
+      !this.locked &&
+      this.resumeMousePending &&
+      this.ready &&
+      !this.exiting &&
+      !this.guide.composing()
+    ) {
       this.resumeMouseMode()
       return
     }
@@ -888,7 +1118,7 @@ export class Visitor {
     }
   }
   private onDrag = (e: PointerEvent) => {
-    if (this.paused || this.crossing || !this.ready || this.locked) return
+    if (this.title || this.entering || this.paused || this.crossing || !this.ready || this.locked) return
     if (!this.pointer) {
       if (e.pointerType === 'touch' || this.flight || this.guide.composing()) return
       const item = this.pick(e.clientX, e.clientY)?.subject ?? null
@@ -952,7 +1182,16 @@ export class Visitor {
       this.escapeGuard = false
       this.escapeHeld = false
     }
-    if (this.paused || this.crossing || e.altKey || e.ctrlKey || e.metaKey) return
+    if (
+      this.title ||
+      this.entering ||
+      this.paused ||
+      this.crossing ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey
+    )
+      return
     this.sprinting = e.shiftKey
     if (e.key === 'Shift') return
     if (
@@ -961,9 +1200,7 @@ export class Visitor {
       this.jumpY === 0 &&
       this.jumpVy === 0 &&
       !this.guide.composing() &&
-      (this.locked ||
-        document.activeElement === this.canvas ||
-        document.activeElement === document.body)
+      (this.locked || document.activeElement === this.canvas || document.activeElement === document.body)
     ) {
       e.preventDefault()
       this.interrupt()
@@ -994,7 +1231,7 @@ export class Visitor {
       this.escapeGuard = false
       this.escapeHeld = false
     }
-    if (this.paused || this.crossing || e.ctrlKey) return
+    if (this.title || this.entering || this.paused || this.crossing || e.ctrlKey) return
     e.preventDefault()
     this.interrupt()
     this.select(null)

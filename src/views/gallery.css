@@ -1,27 +1,20 @@
 .walk {
   position: fixed;
   inset: 0;
-  background: var(--paper);
+  pointer-events: none;
   isolation: isolate;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
   overflow: hidden;
 }
-.walk canvas {
-  position: absolute;
-  inset: 0;
-  cursor: grab;
-  touch-action: none;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.42s;
-  outline: none;
-  z-index: -1;
+.walk .loading,
+.walk dialog {
+  pointer-events: auto;
 }
-.walk.is-ready canvas {
-  opacity: 1;
+.walk-head,
+.walk-foot {
+  animation: show 0.3s ease;
 }
 .walk-head,
 .walk-foot {
@@ -103,7 +96,7 @@
   color: var(--gold);
   background: color-mix(in srgb, var(--gold) 10%, transparent);
 }
-.walk.is-mouse-mode canvas {
+.museum-stage:has(~ .walk.is-mouse-mode) {
   cursor: none;
 }
 .walk-reticle {

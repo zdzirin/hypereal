@@ -10,7 +10,7 @@ import { exhibitionPlan, formatFor, referenceIndex } from '../server/curator'
 import { opening } from '../server/opening'
 import { museumDate, validDate } from '../shared/museum'
 import { adjacent, studiesFor, roomAddress, studyNumber } from '../shared/rooms'
-import { ENTRANCE, walkOrder } from '../shared/rooms'
+import { ENTRANCE, wings } from '../shared/rooms'
 import { axisOf, lateral, limitStep, onAxis, THRESHOLD } from '../src/museum/plan'
 
 function create(t: TestContext) {
@@ -182,20 +182,18 @@ test('a walk crosses only through an opening', () => {
   assert.ok(Math.abs(lateral(limitStep(b, onAxis(8, 3)))) < 1.1)
 })
 
-test('the first bridge leads to the newest exhibition in both directions', () => {
+test('new dailies move down the north wing without displacing the opening or archive', () => {
   const newest = studiesFor('2027-01-02')
   const yesterday = studiesFor('2027-01-01')
   const catalog = [newest, yesterday, ...opening]
-  const rooms = walkOrder(catalog)
-  assert.equal(rooms[0].id, ENTRANCE)
-  assert.equal(catalog[0], newest)
-  assert.equal(adjacent(rooms, ENTRANCE, -1), undefined)
-  assert.equal(adjacent(rooms, ENTRANCE, 1), newest)
-  assert.equal(adjacent(rooms, newest.id, -1), rooms[0])
-  assert.equal(adjacent(rooms, newest.id, 1)?.title, 'How to Carry the Sun')
-  assert.equal(rooms[3].title, 'The Last Tenant')
-  assert.equal(rooms[4], yesterday)
-  assert.equal(new Set(rooms.map((r) => r.id)).size, catalog.length)
+  const plan = wings(catalog)
+  assert.deepEqual(plan[-2], [newest, yesterday])
+  assert.equal(plan[1][0].id, ENTRANCE)
+  assert.equal(plan[-1][0].title, 'The Last Tenant')
+  assert.equal(plan[-1][1].title, 'How to Carry the Sun')
+  assert.deepEqual(plan[1], wings(opening)[1])
+  assert.deepEqual(plan[-1], wings(opening)[-1])
+  assert.deepEqual([...plan[-2], ...plan[1], ...plan[-1]], catalog)
 })
 test('all opening works have a printable image, a texture and a thumbnail', async () => {
   for (const show of opening) {
@@ -569,14 +567,11 @@ test('architectural plan prints 6 works + 3 seamless materials (24 files), resum
   })
   await assert.rejects(publisher.publish(date), /R2 offline/)
   assert.equal(calls.length, 9)
-  assert.deepEqual(
-    calls.slice(6),
-    [
-      { ratio: '1:1', size: '1K' },
-      { ratio: '1:1', size: '1K' },
-      { ratio: '1:1', size: '1K' },
-    ],
-  )
+  assert.deepEqual(calls.slice(6), [
+    { ratio: '1:1', size: '1K' },
+    { ratio: '1:1', size: '1K' },
+    { ratio: '1:1', size: '1K' },
+  ])
   // Delete a derived normal map to verify zero-spend local rebuild on resume
   const wallNormal = join(archive.images, date, 'wall-normal.webp')
   unlinkSync(wallNormal)

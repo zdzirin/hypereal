@@ -15,9 +15,8 @@ export const northLintel = 7.45
 export const doors = [
   { label: 'TODAY', angle: 0 },
   { label: 'OPENING GALLERY', angle: 3 * bay },
-  { label: 'EXHIBITIONS', angle: -3 * bay },
-  { label: 'COLLECTION', angle: -2 * bay },
-  { label: 'ARCHIVE & ROOMS', angle: -4 * bay },
+  { label: 'ARCHIVE', angle: -3 * bay },
+  { label: 'INFINITE WING', angle: 6 * bay },
 ]
 
 // Each batch carries material number and baked occlusion per vertex. UVs in
@@ -386,37 +385,36 @@ function fixtures(g: Batch, labels: Batch) {
   doors.forEach(({ angle }, i) => {
     g.place(radial(angle, 26.1), -angle)
     labels.place(radial(angle, 26.1), -angle)
-    const lintel = i === 0 ? northLintel : 5.7
-    const width = i === 0 ? 6.4 : 3.65
-    const half = width / 2
-    const full = i === 0 ? 7.9 : 7
+    const lintel = northLintel
+    // Continue the existing piers into a splayed reveal. The bronze
+    // fascia spans the bay, leaving the full depth open to the sea.
+    const half = 4.12
     for (const side of [-1, 1]) {
-      g.box(
-        (side * (full + width)) / 4,
-        (lintel + 0.3) / 2,
-        -1.55,
-        (full - width) / 2,
-        lintel + 0.3,
-        3.1,
+      const inner = side * half
+      const jamb = side * 6.14
+      const outer = side * 6.86
+      const corner = (x: number, y: number, z: number) => new V(x, y, z)
+      g.quad(
+        corner(inner, 0, 0),
+        corner(jamb, 0, 0.83),
+        corner(jamb, lintel, 0.83),
+        corner(inner, lintel, 0),
       )
-      g.box(side * (half - 0.065), lintel / 2, -1.55, 0.13, lintel, 3.1, 5 + i)
-      g.box(side * (half - 0.15), lintel / 2, -0.24, 0.037, lintel, 0.065, 4, 1.55)
-      g.box(side * (half + 0.07), lintel / 2, 0.03, 0.14, lintel + 0.08, 0.1, 1)
+      g.quad(
+        corner(inner, 0, -2.95),
+        corner(outer, 0, -2.52),
+        corner(outer, lintel, -2.52),
+        corner(inner, lintel, -2.95),
+      )
+      g.box(inner, lintel / 2, -1.48, 0.15, lintel, 3, 5 + i)
+      g.box(inner - side * 0.1, lintel / 2, -0.12, 0.055, lintel, 0.08, 4, 1.32)
+      g.box(inner, lintel / 2, 0.038, 0.23, lintel, 0.1, 1)
+      g.box(inner, lintel / 2, -2.96, 0.23, lintel, 0.1, 1)
     }
-    g.box(0, lintel + 0.15, -1.55, width, 0.3, 3.1, 5 + i)
-    if (i !== 0) {
-      g.box(0, 3, -3, width, 6, 0.18, 5 + i)
-      g.box(0, 0.014, -1.5, width, 0.035, 3, 5 + i)
-      // Recessed reveal and warm rear light panel give the opening a legible depth.
-      for (const side of [-1, 1]) {
-        g.box(side * (half - 0.38), 2.8, -2.52, 0.74, 5.6, 0.7, 5 + i, 0.57)
-      }
-      g.box(0, 4.96, -2.52, width, 1.45, 0.7, 5 + i, 0.61)
-      g.box(0, 2.08, -2.86, 1.08, 1.64, 0.09, 1, 1.72)
-      g.box(0, 2.08, -2.78, 0.98, 1.54, 0.06, 4, 0.68)
-      g.box(0.14, 2.08, -2.71, 0.23, 1.54, 0.06, 1, 1.5)
-    }
-    g.box(0, lintel + 0.925, -1.5, full, 1.25, 3)
+    g.box(0, lintel + 0.16, -1.48, half * 2, 0.32, 3, 5 + i)
+    g.box(0, lintel + 0.88, -1.48, 13.8, 1.19, 3)
+    g.box(0, lintel + 0.3, 0.05, 12.5, 0.08, 0.12, 1)
+    g.box(0, lintel + 1.48, 0.05, 12.5, 0.08, 0.12, 1)
     g.box(0, lintel + 0.87, 0.052, 5.25, 1.08, 0.12, 1)
     plaque(0, lintel + 0.87, 0.116, 5.2, 1.04, i, i)
     for (let j = 1; j <= 4; j++) g.box(0, lintel - 0.032, -j * 0.61, 0.17, 0.055, 0.16, 4, 1.5)
@@ -426,7 +424,7 @@ function fixtures(g: Batch, labels: Batch) {
   labels.place(directory, 0.34)
   g.box(0, 1.22, 0, 1.08, 2.44, 0.24, 1, 0.92)
   g.box(0, 0.05, 0, 1.19, 0.1, 0.35, 1, 0.55)
-  for (let i = 0; i < 4; i++) plaque(0, 2.08 - i * 0.257, 0.122, 1.07, 0.255, [0, 2, 3, 4][i], i + 5)
+  for (let i = 0; i < 4; i++) plaque(0, 2.08 - i * 0.257, 0.122, 1.07, 0.255, i, i + 5)
   g.place()
   for (const s of [-1, 1]) g.box(s * 2.603, 0.018, 0, 0.038, 0.07, 34.0, 1, 1.45)
   for (let i = 0; i < 240; i++) {
@@ -460,13 +458,15 @@ function lettering(title: string, scale = 1) {
     ctx.font = '52px Arial, sans-serif'
     ctx.fillText(title, 640, 201, 1200)
     ctx.textAlign = 'left'
-    ;['TODAY', 'EXHIBITIONS', 'COLLECTION', 'ARCHIVE'].forEach((text, i) => {
-      const y = (i + 5) * 256
-      ctx.font = '500 ' + (i ? 114 : 144) + 'px Arial, sans-serif'
-      ctx.fillText(text, 68, y + 136, 931)
-      ctx.fillText(['↑', '←', '↖', '↙'][i], 1060, y + 133)
-      ctx.fillRect(68, y + 248, 1134, 3)
-    })
+    doors
+      .map((door) => door.label)
+      .forEach((text, i) => {
+        const y = (i + 5) * 256
+        ctx.font = '500 ' + (i ? 114 : 144) + 'px Arial, sans-serif'
+        ctx.fillText(text, 68, y + 136, 931)
+        ctx.fillText(['↑', '→', '←', '↓'][i], 1060, y + 133)
+        ctx.fillRect(68, y + 248, 1134, 3)
+      })
   })
 }
 
@@ -769,7 +769,7 @@ export class Rotunda {
   readonly ready: Promise<void>
   readonly time = { value: 0 }
   readonly day = { value: 0 }
-  readonly warmth = { value: new Float32Array(5) }
+  readonly warmth = { value: new Float32Array(4) }
   private atlas = { value: null as T.CanvasTexture | null }
   private title = ''
   private resources = new Set<Disposable>()
@@ -790,9 +790,9 @@ export class Rotunda {
     barkNormal: { value: null as T.Texture | null },
   }
 
-  constructor(update: () => void, interior: boolean) {
+  constructor(update: () => void) {
     this.update = update
-    this.ready = this.build(interior).then(() => {
+    this.ready = this.build().then(() => {
       if (this.active) update()
     })
   }
@@ -841,7 +841,7 @@ export class Rotunda {
     t.anisotropy = 4
     return this.own(t)
   }
-  private async build(interior: boolean) {
+  private async build() {
     const [concrete, concreteNormal, basalt, basaltNormal, bark, barkNormal, oliveLeaves, hangingVines] =
       await Promise.all([
         this.texture('atrium-concrete', 'concrete-compact'),
@@ -882,16 +882,23 @@ export class Rotunda {
     const solids = new Batch(),
       signs = new Batch()
     fixtures(solids, signs)
-    // World supplies the surrounding ocean. Give the landmark its own solid
-    // plinth without another planar reflection or a render pass.
-    if (!interior) {
-      for (let i = 0; i < 144; i++) {
-        const a = (i * PI) / 72,
-          b = ((i + 1) * PI) / 72
-        solids.quad(radial(a, 29.5, -0.65), radial(b, 29.5, -0.65), radial(b, 29.5), radial(a, 29.5))
-        solids.quad(radial(a, 29.5), radial(b, 29.5), new V(), new V(), 10)
-      }
-    }
+    const dust = this.own(new T.BufferGeometry())
+    dust.setFromPoints(
+      Array.from(
+        { length: 490 },
+        () => new V(Math.random() * 20 - 4, Math.random() * 42, Math.random() * 18 - 9),
+      ),
+    )
+    this.root.add(
+      new T.Points(
+        dust,
+        material(shaders.dustFragment, shaders.dustVertex, {
+          transparent: true,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        }),
+      ),
+    )
     const { geometry, sprays } = olive()
     const trunk = new T.Mesh(
       this.own(geometry),
@@ -902,7 +909,6 @@ export class Rotunda {
     trunk.position.copy(tree)
     this.root.add(trunk)
     this.root.add(new T.Mesh(this.own(solids.build(PI / 5, 1)), cast))
-    if (!interior) this.atlas.value = this.own(lettering('', 0.25))
     this.root.add(new T.Mesh(this.own(signs.build(PI / 5, 1)), material(shaders.signs)))
     const plant = (sprays: Sprig[], vine: boolean, map: T.Texture) => {
       const mat = material(shaders.leafFragment, shaders.leafVertex, {
@@ -954,13 +960,5 @@ export class Rotunda {
     this.root.clear()
     this.resources.forEach((resource) => resource.dispose())
     this.resources.clear()
-  }
-}
-
-/** Floor origin at the centre of the pool. The open north gate faces -Z,
- * with the outer edge of the terrace 29.5 metres from the origin. */
-export class AtriumLandmark extends Rotunda {
-  constructor(update: () => void) {
-    super(update, false)
   }
 }

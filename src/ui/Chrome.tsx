@@ -67,8 +67,13 @@ export function SoundSwitch({ compact = false }: { compact?: boolean }) {
   )
 }
 
-export function LightSwitch() {
-  const { theme, toggleTheme } = useMuseum()
+export function LightSwitch({
+  mode,
+  onToggle,
+}: { mode?: 'light' | 'dark'; onToggle?: () => void } = {}) {
+  const museum = useMuseum()
+  const theme = mode ?? museum.theme
+  const toggleTheme = onToggle ?? museum.toggleTheme
   const name = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
   return (
     <button className="icon-button light-switch" aria-label={name} title={name} onClick={toggleTheme}>

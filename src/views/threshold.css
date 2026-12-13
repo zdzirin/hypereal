@@ -230,7 +230,7 @@
     opacity 0.4s,
     visibility 0.4s;
 }
-.masthead-home:has(+ .atrium-live) {
+.masthead-home:has(+ :is(.atrium-live, .crossing)) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -551,4 +551,15 @@
   text-align: center;
   padding-block: 6px;
   line-height: 1.35;
+}
+
+.museum-stage {
+  position: fixed;
+  cursor: grab;
+}
+.panorama.loaded {
+  background: none;
+}
+.threshold:is(.atrium-live, .crossing) {
+  pointer-events: none;
 }

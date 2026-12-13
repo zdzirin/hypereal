@@ -2,8 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, InstancedMesh } from 'three'
 import { opening } from '../server/opening'
-import { studiesFor, walkOrder } from '../shared/rooms'
+import { studiesFor } from '../shared/rooms'
 import {
+  HUB,
+  WIDTH,
+  siteIndex,
   GATES,
   OPPOSITE,
   DELTA,
@@ -14,6 +17,7 @@ import {
   rankAt,
 } from '../src/museum/labyrinth'
 import {
+  span,
   along,
   arrival,
   gatePoint,
@@ -38,6 +42,7 @@ test('the winding path is continuous, every turn reversible and all six frames h
   ]) {
     const p = locate(n)
     assert.equal(rankAt(p), n)
+    assert.ok(p.v >= 2n && p.u * p.u < p.v * p.v)
     const gates = paths(p)
     kinds.add(gates.length)
     const rooms = gates.map((gate) => {
@@ -56,16 +61,45 @@ test('the winding path is continuous, every turn reversible and all six frames h
   assert.deepEqual([...kinds].sort(), [2, 3, 4])
 })
 
-test('the fourth bridge leads back to the entrance on both sides of midnight', () => {
+test('all four causeways are reversible across midnight with identical physical midpoints', () => {
   for (const catalog of [opening, [studiesFor('2027-01-06'), ...opening]]) {
-    const order = walkOrder(catalog)
-    let tour = explore(order[0], order)
-    for (const gate of [1, 2, -1, -2] as const) {
-      const old = tour
-      tour = explore(tour.neighbours[gate]!, order)
-      assert.equal(tour.neighbours[OPPOSITE[gate]]?.id, old.exhibit.id)
+    const hub = explore(HUB, catalog)
+    assert.equal(hub.neighbours[-2], catalog[0])
+    assert.equal(hub.neighbours[1]?.id, '2026-12-11')
+    assert.equal(hub.neighbours[-1]?.id, '2026-12-04')
+    assert.equal(hub.neighbours[2]?.id, 'r0')
+    for (const gate of GATES) {
+      const room = explore(hub.neighbours[gate]!, catalog, gate === -2)
+      const back = OPPOSITE[gate]
+      assert.equal(room.neighbours[back], HUB)
+      assert.equal(room.hub!.u, 2 * DELTA[back][0])
+      assert.equal(room.hub!.v, 2 * DELTA[back][1])
+      const a = span(hub, gate),
+        b = span(room, back)
+      assert.deepEqual(a, { length: 64, start: 29.5, end: 53.5, middle: 41.5 })
+      assert.equal(b.middle, 22.5)
+      for (let i = 0; i <= 24; i++) {
+        const d = a.start + i
+        assert.ok(Math.abs((d - a.start) / 24 - (1 - (64 - d - b.start) / 24)) < 1e-8)
+      }
     }
-    assert.equal(tour.center.rank, 0n)
+  }
+})
+
+test('every pavilion has a return path, six mounts and an actual bridge for its installation', () => {
+  const catalog = [
+    ...Array.from({ length: 60 }, (_, i) => studiesFor(String(2100 - i) + '-01-01')),
+    ...opening,
+    studiesFor('2026-12-02'),
+  ]
+  for (const entry of [...catalog, studiesFor('r0'), studiesFor('r1'), studiesFor('r' + 2n ** 256n)]) {
+    const tour = explore(entry, catalog)
+    assert.equal(hanging(tour.center.gates).length, 6)
+    if (tour.outlook) assert.ok(tour.center.gates.includes(tour.outlook.side))
+    for (const gate of tour.center.gates) {
+      const next = explore(tour.neighbours[gate]!, catalog)
+      assert.equal(next.neighbours[OPPOSITE[gate]]?.id, entry.id)
+    }
   }
 })
 
@@ -93,8 +127,8 @@ test('in all four directions a physical crossing matches the camera flight', () 
 test('distant buildings fit the GPU buffers even at four-way crossings', () => {
   const scene = new Scene()
   const shore = new Shore(scene)
-  const passages = new Float32Array(100)
-  const order = walkOrder(opening)
+  const passages = new Float32Array(WIDTH * WIDTH * 4)
+  const order = opening
   const rooms = [
     ...order,
     ...Array.from({ length: 60 }, (_, i) => studiesFor('r' + i)),
@@ -108,8 +142,9 @@ test('distant buildings fit the GPU buffers even at four-way crossings', () => {
       assert.ok(mesh.count <= mesh.instanceMatrix.count)
       assert.ok(mesh.count <= mesh.instanceColor!.count)
     }
+    const start = siteIndex(tour.center, tour) * 4
     assert.deepEqual(
-      Array.from(passages.slice(48, 52)),
+      Array.from(passages.slice(start, start + 4)),
       GATES.map((gate) => Number(tour.center.gates.includes(gate))),
     )
   }

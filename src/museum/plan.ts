@@ -1,5 +1,5 @@
 import type { Viewpoint } from '../../shared/museum'
-import { DELTA, doorWall, type Gate } from './labyrinth'
+import { DELTA, doorWall, type Gate, type Tour } from './labyrinth'
 
 // Metres, clockwise from the front wall. Each of the four diagonal walls can open.
 export const APOTHEM = 7.35
@@ -26,7 +26,7 @@ export function hanging(gates: readonly Gate[]) {
     if (pair) result.push({ wall, offset: PAIR_SPACING })
     result.push({ wall, offset: pair ? -PAIR_SPACING : 0 })
   }
-  return result
+  return result.slice(0, 6)
 }
 
 export function mount(index: number, aspect: number, gates: readonly Gate[] = [1, -1]) {
@@ -70,6 +70,17 @@ export function constrain(point: { x: number; z: number }) {
 }
 
 export const INTERVAL = 32
+export const HUB_RADIUS = 29.5
+export const REVEAL = APOTHEM + 3.15
+export const CAUSEWAY = 2 * INTERVAL - HUB_RADIUS - REVEAL
+export function span(tour: Tour, side: Gate) {
+  const hub = tour.center === tour.hub
+  const back = tour.center.hubGate === side
+  if (!hub && !back)
+    return { length: INTERVAL, start: THRESHOLD, end: INTERVAL - THRESHOLD, middle: INTERVAL / 2 }
+  const start = hub ? HUB_RADIUS : REVEAL
+  return { length: 2 * INTERVAL, start, end: start + CAUSEWAY, middle: start + CAUSEWAY / 2 }
+}
 export const HALF_BRIDGE = 1.08
 export const THRESHOLD = APOTHEM - NEAR
 export const axisOf = (p: { x: number; z: number }) => (p.x - p.z) * Math.SQRT1_2
@@ -104,9 +115,14 @@ export function sightline(
   ray: { x: number; y: number; z: number },
   gates: readonly Gate[],
   radius = PORTAL,
+  hubGate?: Gate,
 ) {
   const crossing = bridgeAt(p)
-  const distance = crossing ? INTERVAL - APOTHEM - 3.15 : APOTHEM
+  const distance = crossing
+    ? crossing === hubGate
+      ? 2 * INTERVAL - HUB_RADIUS
+      : INTERVAL - REVEAL
+    : APOTHEM
   for (const side of gates) {
     if (crossing && crossing !== side) continue
     const advance = along(side, ray)
@@ -145,7 +161,13 @@ export function smooth(t: number) {
 }
 
 // Turn to the water once the visitor has cleared the stone reveal.
-export function bridgeView(side: Gate, progress = 1, view?: Viewpoint, aspect = 1): Pose {
+export function bridgeView(
+  side: Gate,
+  progress = 1,
+  view?: Viewpoint,
+  aspect = 1,
+  middle = INTERVAL / 2,
+): Pose {
   const {
     yaw,
     pitch,
@@ -154,7 +176,7 @@ export function bridgeView(side: Gate, progress = 1, view?: Viewpoint, aspect = 
     lateralMargin = 0,
   } = view ?? { yaw: -OCTANT + side * 0.017, pitch: 0.094 }
   const from = THRESHOLD - 0.16
-  const u = from + (INTERVAL / 2 - setback - from) * smooth(progress)
+  const u = from + (middle - setback - from) * smooth(progress)
   const t = smooth((progress - 0.27) / 0.73)
   const bearing = heading(side)
   const margin = Math.min(aspectMargin, Math.max(0, (aspect - 0.7) * 0.183))
@@ -168,9 +190,15 @@ export function bridgeView(side: Gate, progress = 1, view?: Viewpoint, aspect = 
 /** Keep to the centre line until the inner reveal has passed. In a solo
  * exhibition take a wider turn so the visitor sees the first plate from
  * any approach. Elsewhere follow the direction of the crossing. */
-export function arrival(portrait: boolean, side: Gate, first: boolean, series = false) {
+export function arrival(
+  portrait: boolean,
+  side: Gate,
+  first: boolean,
+  series = false,
+  middle = INTERVAL / 2,
+) {
   const home = origin(portrait)
-  const start = -(first ? 11.65 : INTERVAL / 2)
+  const start = -(first ? 11.65 : middle)
   const bearing = heading(side)
   const [du, dv] = DELTA[side]
   const last = series ? along(side, home) : axisOf(home)

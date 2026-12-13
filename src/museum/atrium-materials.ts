@@ -5,7 +5,7 @@ const output = /* glsl */ `
 `
 
 const common = /* glsl */ `
-uniform float time, day, warmth[5];
+uniform float time, day, warmth[4];
 uniform vec3 treeOrigin, uplights[3];
 uniform sampler2D concrete, concreteNormal, basalt, basaltNormal, atlas, bark, barkNormal;
 varying vec3 p;
@@ -112,8 +112,10 @@ void main(){
   c+=sun*(.08+.18*high)*max(0.,light+.19)*ao*wash;
   c+=vec3(.13,.14,.15)*pow(high,6.)*ao;
   // Light grazing the board texture at the open gate.
-  float gate=exp(-.31*length(vec3(abs(p.x)-3.,p.y-3.,p.z+26.)));
-  c+=tungsten*gate*(.29+.46*warmth[0])*(.68+.32*abs(n.x))*form;
+  vec2 axis=abs(p.x)>abs(p.z)?p.zx:p.xz;
+  int door=abs(p.x)>abs(p.z)?(p.x>0.?1:2):(p.z<0.?0:3);
+  float gate=exp(-.31*length(vec3(abs(axis.x)-4.,p.y-3.,abs(axis.y)-26.)));
+  c+=tungsten*gate*(.29+.46*warmth[door])*(.68+.32*abs(n.x))*form;
   c+=sun*.065*pow(max(0.,dot(n,normalize(eye+vec3(-.38,.91,-.16)))),14.)*ao;
   if(kind>.5 && kind<1.5){ // bronze
     c=vec3(.215,.169,.128)*(.72+day*.4+grain+light*.4)*ao;
@@ -140,10 +142,6 @@ void main(){
     c*=.66+.34*day;
     c*=smoothstep(.32,.6,d)*(1.-.75*smoothstep(.72,.816,d));
     for(int i=0;i<3;i++) c+=tungsten*.36*exp(-18.*distance(soil,uplights[i].xz))*grit;
-  }else if(kind>9.5){
-    c=texture2D(basalt,p.xz*.26).rgb*(.57+.43*day);
-    if(r<17.2 && abs(p.x)>2.6)c*=.36;
-    if(distance(p.xz,treeOrigin.xz)<.82)discard;
   }else if(kind>3.5 && kind<4.5){
     c=mix(tungsten,vec3(1.,.84,.62),1.-step(.0,p.y))*ao;
   }else if(kind>4.5){
@@ -175,93 +173,81 @@ void main(){
   ${output}
 }`
 
-// One coplanar reflector serves the sea, the recessed basin and damp paving.
-// The architectural rim and the bridge edge are raised separately.
-export const paving = {
-  name: 'Basalt and tide',
-  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
-  vertexShader: /* glsl */ `
-    uniform mat4 textureMatrix;
-    varying vec4 mirror;
-    varying vec3 p;
-    void main(){
-      p=(modelMatrix*vec4(position,1.)).xyz;
-      mirror=textureMatrix*vec4(position,1.);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-    }`,
-  fragmentShader:
-    common +
-    /* glsl */ `
-    varying vec4 mirror;
-    uniform sampler2D tDiffuse;
-    uniform vec3 voidHorizon;
-    uniform sampler2D skyA;
-    uniform float hasSkyA;
-    void main(){
-      vec2 x=p.xz;
+// Called by the shared ocean reflector in rotunda-local coordinates.
+export const plaza = /* glsl */ `
+    uniform vec2 hub;
+    uniform vec3 treeOrigin;
+    uniform float warmth[4];
+    uniform sampler2D basalt, basaltNormal, concrete;
+float hubHash(vec2 a){
+  vec3 v=fract(a.xyx*vec3(.1031,.103,.0973));
+  v+=dot(v,v.yzx+33.33);
+  return fract((v.x+v.y)*v.z);
+}
+float line(float x,float width){
+  float aa=max(fwidth(x),.0001);
+  return 1.-smoothstep(width-aa*.5,width+aa*.5,abs(x));
+}
+const vec3 sun=vec3(1.,.91,.74);
+const vec3 tungsten=vec3(1.,.68,.36);
+
+    vec3 plaza(vec2 x, vec3 eye, vec2 uv){
       float well=distance(x,treeOrigin.xz);
       if(well<.82)discard;
       float r=length(x), path=abs(x.x);
-      float dist=length(cameraPosition-p);
-      vec2 uv=mirror.xy/mirror.w;
+      float dist=length(eye);
+
       vec2 tileUV=x/4.16;
       vec3 stone=texture2D(basalt,tileUV).rgb;
       float rough=clamp(stone.g-.26,-.2,.38);
       vec2 relief=texture2D(basaltNormal,tileUV).rg*2.-vec2(256./255.);
       vec3 n=normalize(vec3(relief.x*.48,1.,relief.y*.48));
       float patina=texture2D(concrete,x*.22).r-.64;
-      float sea=step(29.5,r)*(1.-step(path,1.28)*step(-45.5,x.y)*step(x.y,0.));
+
       float basin=(1.-step(17.2,r))*step(2.6,path);
-      float water=max(sea,basin);
+      float water=basin;
       vec2 w=x*vec2(.25,1.2);
       vec2 ripple=texture2D(basalt,w*.44+time*.026).rg+texture2D(basalt,w*.73-time*.023).gr-.52;
-      vec2 warp=vec2(.031,.043)*ripple*(1.+sea)*water+vec2(.012,.023)*relief*(1.-water);
+      vec2 warp=vec2(.031,.043)*ripple*water+vec2(.012,.023)*relief*(1.-water);
       vec3 image=sRGBTransferOETF(texture2D(tDiffuse,uv+warp)).rgb;
       float fresnel=pow(1.-clamp(cameraPosition.y/dist,0.,1.),3.);
-      vec3 black=vec3(.014,.023,.028)+day*.012;
-      vec3 tide=black+image*(.37+.36*fresnel+sea*.08)+ripple.x*.055;
+      vec3 black=vec3(.014,.023,.028)+voidLight*.012;
+      vec3 tide=black+image*(.37+.36*fresnel)+ripple.x*.055;
       tide*=1.-.55*basin*exp(-16.*min(abs(r-17.2),abs(path-2.6)));
-      // Fade out beyond the last pavilion before the oblique clip plane cuts the horizon.
-      vec3 horizon=voidHorizon;
-      if(hasSkyA>.5){
-        float u=fract(atan(x.x,-x.y)/6.2831853+.5);
-        horizon=mix(voidHorizon,texture2D(skyA,vec2(u,.34)).rgb,hasSkyA);
-      }
-      tide=mix(tide,horizon,smoothstep(119.,179.,r));
       vec2 gold=abs(fract(x/2.6+.5)-.5)*2.6;
       float inlay=line(min(gold.x,gold.y),.009)*min(1.,.06/max(.001,fwidth(x.x)));
       tide+=basin*vec3(.51,.34,.135)*(.42*inlay+.33*line(r-16.84,.015));
       vec2 tiles=x/vec2(1.15,.92);
       vec2 joint=abs(fract(tiles+.5)-.5);
       float cut=min(joint.x,joint.y);
-      float slab=hash(floor(tiles));
-      vec3 base=mix(vec3(.118,.131,.14),vec3(.26,.277,.293),day);
+      float slab=hubHash(floor(tiles));
+      vec3 base=mix(vec3(.118,.131,.14),vec3(.26,.277,.293),voidLight);
       vec3 rock=base*(.88+patina*.42+slab*.14)+(stone-.26)*.46;
-      float sheen=pow(1.-clamp(dot(n,(cameraPosition-p)/dist),0.,1.),4.);
+      float sheen=pow(1.-clamp(dot(n,(eye)/dist),0.,1.),4.);
       rock+=sun*sheen*.053;
-      rock+=sun*.1*pow(max(0.,dot(n,normalize((cameraPosition-p)/dist+vec3(-.33,.92,-.17)))),32.);
+      rock+=sun*.1*pow(max(0.,dot(n,normalize((eye)/dist+vec3(-.33,.92,-.17)))),32.);
       rock+=image*(.09+.22*fresnel+rough*.29);
       rock*=1.-.42*line(cut,.007);
       rock+=sun*.039*line(cut-.013,.004);
       float edge=1.-smoothstep(17.,17.4,r);
       rock+=sun*.24*(line(path-2.53,.013)*edge+line(r-17.4,.014)*step(2.6,path));
       float pool=exp(-pow(length(x-vec2(11.,3.))*.126,2.));
-      rock+=sun*(.155+.14*day)*pool;
+      rock+=sun*(.155+.14*voidLight)*pool;
       float bay=abs(fract(atan(x.x,-x.y)*1.90986+.5)-.5);
       float glow=0.;
-      for(int i=0;i<5;i++){
+      for(int i=0;i<4;i++){
         vec2 center=i==0?vec2(0.,-26.1):i==1?vec2(26.1,0.):i==2?vec2(-26.1,0.):
-          vec2(-22.6,i==3?-13.05:13.05);
+          vec2(0.,26.1);
         glow+=exp(-.47*distance(x,center))*(.32+.4*warmth[i]);
       }
       rock+=tungsten*glow;
       rock*=1.-.59*exp(-1.35*well)-.62*exp(-2.*length(x-vec2(-5.1,17.8)));
       rock*=1.-.6*exp(-abs(r-26.)-12.*(.5-bay));
       rock*=.46+.54*smoothstep(.92,1.03,well);
-      vec3 c=gradeHighlight(mix(rock,tide,water)+(hash(gl_FragCoord.xy)-.5)*.018);
-      gl_FragColor=vec4(c,1.);
-    }`,
-}
+      vec3 c=gradeHighlight(mix(rock,tide,water)+(hubHash(gl_FragCoord.xy)-.5)*.018);
+      return c;
+    }
+`
 
 // Tree-local coordinates keep the oculus and well lighting aligned when the
 // entire landmark rotates and translates across the bridge.
@@ -403,7 +389,7 @@ void main(){
   vec2 vn=length(v.xz)>.001?normalize(v.xz):vec2(0.,1.);
   vec2 nn=length(n.xz)>.001?normalize(n.xz):vec2(0.,1.);
   float fade=pow(abs(dot(vn,nn)),2.2);
-  float soft=smoothstep(0.,.25,st.y)*smoothstep(.98,.62,st.y);
+  float soft=smoothstep(0.,.25,st.y)*(1.-smoothstep(.62,.98,st.y));
   float upward=1.-.36*smoothstep(.70,.99,abs(v.y));
   float dust=.82+.18*sin(st.x*31.+time*.24)*cos(st.y*17.-time*.13);
   vec3 tint=mix(vec3(.86,.89,.88),sun,.32+.68*day);
@@ -426,36 +412,4 @@ export const dustFragment = /* glsl */ `
 varying float sparkle;
 void main(){
   gl_FragColor=vec4(1.,.947,.78,sparkle*.54*(1.-smoothstep(.08,.5,length(gl_PointCoord-.5))));
-}`
-
-// The opening chamber uses the same exterior finish as the room across the bridge.
-export const pavilion =
-  common +
-  relief +
-  /* glsl */ `
-varying vec3 N;
-varying vec2 st, surface;
-uniform sampler2D exterior, exteriorNormal, inscription;
-uniform float repeatMetres, strength;
-void main() {
-  vec2 uv=st/repeatMetres;
-  vec3 n=length(N)>1e-5?normalize(N):normalize(cross(dFdx(p),dFdy(p)));
-  if(!gl_FrontFacing)n=-n;
-  n=detailNormal(n,uv,texture2D(exteriorNormal,uv).rgb,strength);
-  float light=max(0.,dot(n,normalize(vec3(.56,.76,.43))));
-  vec3 c=texture2D(exterior,uv).rgb*(.48+.38*day+.28*light);
-  c*=.65+.35*smoothstep(0.,1.,p.y);
-  if(surface.x>3.5){
-    float ink=texture2D(inscription,st).a;
-    if(ink<.3)discard;
-    c=vec3(.94,.81,.56);
-  }else if(surface.x>.5)c=tungsten*(.62+.55*light);
-  if(surface.x>1.5 && surface.x<2.5)c=tungsten*(.43+.4*surface.y);
-  if(surface.x>2.5 && surface.x<3.5){
-    float wash=exp(-.13*p.x*p.x-.16*pow(abs(p.y-3.5),2.));
-    c=c*.3+tungsten*(.095+.47*wash);
-  }
-  c=gradeHighlight(c);
-  gl_FragColor=vec4(c,1.);
-  ${output}
 }`

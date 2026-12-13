@@ -1,11 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
-import type { Atrium } from '../museum/atrium'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useStage } from './MuseumStage'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpRight, Move3d, Mouse } from 'lucide-react'
 import { useMuseum } from '../state'
 import { Art } from '../ui/Art'
 import { LightSwitch, LongArrow, SoundSwitch } from '../ui/Chrome'
-import { walkOrder } from '../../shared/rooms'
 import './threshold.css'
 
 function Compass() {
@@ -28,18 +27,13 @@ function Compass() {
   )
 }
 
-type EntryProps = { crossing: boolean; onCrossing: (active: boolean) => void }
-export function Threshold({ crossing, onCrossing }: EntryProps) {
-  const sceneRef = useRef<Atrium>(undefined)
-  const canvas = useRef<HTMLCanvasElement>(null)
+export function Threshold() {
+  const { visitor, canvas, controls, ready, failed, mouseMode: locked, tour, skyMode } = useStage()
   const exploreButton = useRef<HTMLButtonElement>(null)
-  const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
   const location = useLocation()
-  const returning = new URLSearchParams(location.search).get('explore') === '1'
-  const [live, setLive] = useState(returning)
+  const [crossing, setCrossing] = useState(false)
+  const live = !failed && new URLSearchParams(location.search).get('explore') === '1'
   const [moved, setMoved] = useState(false)
-  const [locked, setLocked] = useState(false)
   const [prompt, setPrompt] = useState(-1)
   const pill = useRef<HTMLDivElement>(null)
   const target = useRef(-1)
@@ -55,98 +49,61 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
       }, 350)
     }
   }
-  const { catalog, theme, today, notify } = useMuseum()
-  const current = catalog.find((show) => show.id === today) ?? catalog[0]
-  const first = walkOrder(catalog)[0]
+  const { catalog, theme, toggleTheme } = useMuseum()
+  const current = catalog[0]
   const navigate = useNavigate()
   const destinations = [
-    { label: 'Today · ' + current.title, path: '/museum/' + current.id },
-    { label: 'Opening gallery · ' + first.title, path: '/museum/' + first.id },
-    { label: 'Exhibitions', path: '/exhibitions' },
-    { label: 'Collection', path: '/collection' },
-    { label: 'Archive & rooms', path: '/rooms' },
-  ]
-  const visit = (index: number) => {
-    navigate(destinations[index].path, index === 1 ? { state: { entry: true } } : undefined)
-  }
+    { label: 'Today · ' + current.title, gate: -2 },
+    { label: 'Opening gallery', gate: 1 },
+    { label: 'Archive', gate: -1 },
+    { label: 'Infinite wing', gate: 2 },
+  ] as const
+  const visit = (index: number) => visitor.current?.exit(destinations[index].gate)
   const showTitle = () => {
-    if (returning) navigate('/', { replace: true })
-    sceneRef.current?.explore(false)
-    setLive(false)
-    setLocked(false)
+    navigate('/', { replace: true })
     setPrompt(-1)
-  }
-  const explore = () => {
-    if (!ready) return
     setMoved(false)
-    setLive(true)
-    sceneRef.current?.explore(true)
+    requestAnimationFrame(() => exploreButton.current?.focus({ preventScroll: true }))
   }
-  const initial = useEffectEvent(() => ({ light: theme === 'light', title: current.title }))
-  const onTitle = useEffectEvent(showTitle)
-  const onVisit = useEffectEvent(visit)
-  const onLockError = useEffectEvent(() => notify('Mouse mode unavailable. Drag to look around.'))
+  const toggleSky = () => {
+    if (skyMode === theme) toggleTheme()
+    navigate('/?explore=1', { replace: true })
+  }
+  const explore = () => navigate('/?explore=1' + (skyMode !== theme ? '&sky=' + skyMode : ''))
   useEffect(() => {
-    let active = true
-    function failed() {
-      if (!active) return
-      sceneRef.current?.dispose()
-      sceneRef.current = undefined
-      setReady(false)
-      setFailed(true)
-      setLive(false)
-    }
-    void import('../museum/atrium')
-      .then(({ Atrium }) => {
-        if (!active || !canvas.current) return
-        const { light, title } = initial()
-        sceneRef.current = new Atrium(
-          canvas.current,
-          light,
-          title,
-          {
-            ready: () => setReady(true),
-            failed,
-            title: () => onTitle(),
-            moved: () => setMoved(true),
-            locked: setLocked,
-            prompt: updatePrompt,
-            visit: (index) => onVisit(index),
-            lockError: () => onLockError(),
-          },
-          first,
-          returning,
-        )
-      })
-      .catch(failed)
+    if (!crossing) return
+    if (failed) navigate('/museum/' + current.id, { state: { north: true } })
+    else if (ready) visitor.current?.enter()
+  }, [crossing, failed, ready, current.id, navigate, visitor])
+  useLayoutEffect(() => {
+    controls.current = { prompt: updatePrompt, moved: () => setMoved(true) }
     return () => {
-      active = false
-      clearTimeout(dismiss.current)
-      sceneRef.current?.dispose()
-      sceneRef.current = undefined
+      controls.current = {}
     }
-  }, [])
-  useEffect(() => sceneRef.current?.setLight(theme === 'light'), [theme])
-  useEffect(() => sceneRef.current?.setTitle(current.title), [current.title])
-  const restoreFocus = useRef(false)
+  })
+  useEffect(() => () => clearTimeout(dismiss.current), [])
   useEffect(() => {
-    if (live) canvas.current?.focus({ preventScroll: true })
-    else if (restoreFocus.current) exploreButton.current?.focus({ preventScroll: true })
-    restoreFocus.current = live
-  }, [live])
+    if (!live || !ready) return
+    canvas.current?.focus({ preventScroll: true })
+  }, [live, ready])
+  useLayoutEffect(() => {
+    if (!live || crossing) return
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Escape' && !visitor.current?.consumeMouseEscape()) showTitle()
+      if (e.code === 'KeyO') visitor.current?.contemplate()
+      if (e.code === 'KeyF') visitor.current?.setMouseMode(!locked)
+      if (e.code === 'KeyL') toggleSky()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
   const enter = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    if (sceneRef.current?.enter(() => onCrossing(false))) onCrossing(true)
-  }
-  useEffect(() => {
-    if (!crossing) {
-      sceneRef.current?.reset()
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || failed)
       return
-    }
-    // The visitor must still get in after a lost graphics context.
-    const fallback = setTimeout(() => onCrossing(false), 2450)
-    return () => clearTimeout(fallback)
-  }, [crossing, onCrossing])
+    event.preventDefault()
+    setCrossing(true)
+  }
   const compass = useRef<HTMLAnchorElement>(null)
   const aim = (e: PointerEvent) => {
     if (!compass.current || e.pointerType !== 'mouse') return
@@ -157,31 +114,22 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
     compass.current.style.setProperty('--bearing', degrees + 'deg')
   }
   const prepare = () => {
-    sceneRef.current?.highlightEntrance(true)
-    void import('../museum/visitor').catch(() => {})
+    visitor.current?.highlightEntrance(true)
   }
-  const unhighlight = () => sceneRef.current?.highlightEntrance(false)
+  const unhighlight = () => visitor.current?.highlightEntrance(false)
   return (
     <main
       className={'threshold' + (live ? ' atrium-live' : '') + (crossing ? ' crossing' : '')}
       inert={crossing}
       onPointerMove={live ? undefined : aim}
     >
-      <div className="panorama">
-        <canvas
-          ref={canvas}
-          tabIndex={-1}
-          aria-hidden={!live}
-          aria-label="Grand Atrium. Walk with the arrow keys or WASD. Drag to look, click to move, O to view the oculus, Escape to return."
-          className={'approach' + (ready ? ' visible' : '')}
-        />
-      </div>
+      <div className={'panorama' + (ready ? ' loaded' : '')} />
       <div className="atrium-title" inert={live}>
         <Link
           className="portal-link"
           aria-label="Walk through the arch"
-          to={'/museum/' + first.id}
-          state={{ entry: true }}
+          to={'/museum/' + current.id}
+          state={{ north: true }}
           onClick={enter}
           onFocus={prepare}
           onBlur={unhighlight}
@@ -205,8 +153,8 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
           <div className="entrance-actions">
             <Link
               className="button primary"
-              to={'/museum/' + first.id}
-              state={{ entry: true }}
+              to={'/museum/' + current.id}
+              state={{ north: true }}
               onFocus={prepare}
               onClick={enter}
               onPointerEnter={prepare}
@@ -253,21 +201,33 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
                 className="atrium-mouse"
                 aria-label="Mouse mode"
                 aria-pressed={locked}
-                onClick={() => sceneRef.current?.toggleMouse()}
+                onClick={() => visitor.current?.setMouseMode(!locked)}
               >
                 <Mouse size={17} /> Mouse mode <kbd>F</kbd>
               </button>
-              <LightSwitch />
+              <LightSwitch mode={skyMode} onToggle={toggleSky} />
               <SoundSwitch compact />
             </div>
           </div>
           {locked && <span className="atrium-reticle" />}
           <nav className="atrium-directory" aria-label="Atrium doors">
-            {destinations.map(({ label, path }, index) => (
-              <Link key={label} to={path} state={index === 1 ? { entry: true } : undefined}>
+            {destinations.map(({ label, gate }, index) => (
+              <Link
+                key={gate}
+                to={'/museum/' + tour!.neighbours[gate]?.id}
+                onClick={(event) => {
+                  if (!event.metaKey && !event.ctrlKey) {
+                    event.preventDefault()
+                    visit(index)
+                  }
+                }}
+              >
                 {label}
               </Link>
             ))}
+            <Link to="/exhibitions">Exhibitions</Link>
+            <Link to="/collection">Collection</Link>
+            <Link to="/rooms">Find a room</Link>
           </nav>
           <div className="atrium-guide">
             <div
@@ -277,7 +237,7 @@ export function Threshold({ crossing, onCrossing }: EntryProps) {
               onBlur={() => updatePrompt(target.current)}
             >
               {prompt === destinations.length ? (
-                <button onClick={() => sceneRef.current?.contemplate()}>
+                <button onClick={() => visitor.current?.contemplate()}>
                   Look up through the oculus <kbd>O</kbd>
                 </button>
               ) : (

@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { plaza } from './atrium-materials'
+import { WIDTH, WINDOW } from './labyrinth'
+import { HUB_RADIUS, INTERVAL, REVEAL } from './plan'
 
 // Work in display colours for the hand-graded materials, then return to linear light
 // before the renderer writes to either the reflection buffer or the screen.
@@ -99,14 +102,14 @@ export const horizonFog = /* glsl */ `
     float len = length(xz);
     float u = len > .00001 ? fract(atan(xz.x, -xz.y) / horizonTau + .5) : .5;
     vec3 mistA = voidHorizon;
-    if (hasSkyA > .5) {
+    if (hasSkyA > 0.) {
       vec3 sA = (texture2D(skyA, vec2(u - .03, .355)).rgb
                + texture2D(skyA, vec2(u, .355)).rgb
                + texture2D(skyA, vec2(u + .03, .355)).rgb) / 3.;
       mistA = mix(voidHorizon, sA, hasSkyA);
     }
-    vec3 mistB = mistA;
-    if (hasSkyB > .5) {
+    vec3 mistB = voidHorizon;
+    if (hasSkyB > 0.) {
       vec3 sB = (texture2D(skyB, vec2(u - .03, .355)).rgb
                + texture2D(skyB, vec2(u, .355)).rgb
                + texture2D(skyB, vec2(u + .03, .355)).rgb) / 3.;
@@ -642,6 +645,8 @@ export const floorShader = {
     radius: { value: 0 },
     interval: { value: 0 },
     passages: { value: null },
+    hub: { value: new T.Vector2() },
+    gridOrigin: { value: new T.Vector2() },
     floorMaps: { value: null },
     floorNormals: { value: null },
     floorLayers: { value: null },
@@ -667,11 +672,12 @@ export const floorShader = {
     uniform float day;
     uniform float radius;
     uniform float interval;
-    uniform vec4 passages[25];
+    uniform vec2 gridOrigin;
+    uniform vec4 passages[${WIDTH * WIDTH}];
     #ifdef CUSTOM_FLOORS
     uniform highp sampler2DArray floorMaps;
     uniform highp sampler2DArray floorNormals;
-    uniform float floorLayers[25];
+    uniform float floorLayers[${WIDTH * WIDTH}];
     uniform float floorRepeats[6];
     uniform float floorStrengths[6];
     uniform vec3 floorInlays[6];
@@ -679,6 +685,7 @@ export const floorShader = {
     ${noise}
     ${grading}
     ${voidSky}
+    ${plaza}
     // The Reflector camera is below the plane, with its horizontal axis reversed.
     vec2 reflectionOffset(vec3 ray,vec3 V){
       ray.y=-ray.y;
@@ -706,11 +713,30 @@ export const floorShader = {
 
     void main(){
       vec2 diagonal=vec2(world.x-world.z,world.x+world.z)*.70710678;
+      vec2 local=diagonal-hub;
+      vec2 span=abs(local);
+      float reach=max(span.x,span.y);
+      float side=min(span.x,span.y);
+      float r=length(local);
+      bool causeway=side<=1.305 && reach<=${2 * INTERVAL - REVEAL};
+      if(r<=${HUB_RADIUS} || causeway){
+        vec3 eye=cameraPosition-world;
+        eye.xz=vec2(eye.x-eye.z,eye.x+eye.z)*.70710678;
+        vec3 result=plaza(local,eye,reflection.xy/reflection.w);
+        if(r>${HUB_RADIUS}){
+          float joint=abs(fract((reach-${HUB_RADIUS})/1.5+.5)-.5);
+          result*=1.-.23*(1.-smoothstep(.001,.006+fwidth(joint),joint));
+          result+=vec3(.49,.34,.14)*line(side-1.22,.012);
+        }
+        ${output}
+        return;
+      }
       vec2 wave=diagonal/interval;
       vec2 tile=floor(wave+.5);
-      int site=int(clamp(tile.x+2.+5.*(tile.y+2.),0.,24.));
+      vec2 grid=tile-gridOrigin;
+      int site=int(clamp(grid.x+${WINDOW}.+${WIDTH}.*(grid.y+${WINDOW}.),0.,${WIDTH * WIDTH - 1}.));
       vec4 door=passages[site];
-      bool building=max(abs(tile.x),abs(tile.y))<2.5 && dot(door,vec4(1.))>.5;
+      bool building=max(abs(grid.x),abs(grid.y))<${WINDOW + 0.5} && dot(door,vec4(1.))>.5;
       vec2 cell=diagonal-tile*interval;
       vec2 p=vec2(cell.x+cell.y,cell.y-cell.x)*.70710678;
       float edge=radius-max(max(abs(p.x),abs(p.y)),max(abs(cell.x),abs(cell.y)));
@@ -725,6 +751,8 @@ export const floorShader = {
         float d=length(cameraPosition.xz-world.xz);
         float bridge=arm<.5?3.:max(0.,abs(diagonal.y)-1.305);
         float shade=building?min(bridge,abs(edge)):3.;
+        shade=min(shade,max(0.,r-${HUB_RADIUS}));
+        if(reach<${2 * INTERVAL - REVEAL}) shade=min(shade,max(0.,side-1.305));
         vec2 outward=bridge<abs(edge) ? vec2(1.,across?1.:-1.)*.70710678*sign(diagonal.y)
                                       : p/max(radius,length(p));
         float contact=exp(-shade*3.)*(1.-smoothstep(6.,19.,d));

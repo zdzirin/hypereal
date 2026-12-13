@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { portalFace } from './chamber'
-import { GATES, doorWall, type Tour } from './labyrinth'
-import { APOTHEM, HEIGHT, INTERVAL, LINTEL, OCTANT, PORTAL, SPAN, onAxis } from './plan'
+import { GATES, WIDTH, siteIndex, doorWall, type Tour } from './labyrinth'
+import { APOTHEM, HEIGHT, HUB_RADIUS, INTERVAL, LINTEL, OCTANT, PORTAL, SPAN, onAxis } from './plan'
 import { grading, horizonFog, horizonUniforms, mistUniforms, type MistUniforms } from './shaders'
 
 /** The rooms just beyond the occupied ones need only facades. Draw their
  * walls, parapets, circular reveals and all the bridges in a handful of calls. */
-const sites = 25
+const sites = WIDTH * WIDTH
 const apertures = sites * GATES.length
 
 // The rooms across the water catch the last light between concrete fins.
@@ -182,7 +182,9 @@ export class Shore {
       layer.setMatrixAt(layer.count, matrix)
       layer.setColorAt(layer.count++, tone.set(colour))
     }
-    for (const { u, v, rank, gates, exteriorTint } of tour.tiles) {
+    for (const tile of tour.tiles) {
+      if (tile === tour.hub) continue
+      const { u, v, rank, gates, exteriorTint } = tile
       const { x, z } = onAxis(u * INTERVAL, v * INTERVAL)
       const full =
         Boolean(mounted?.has(rank)) ||
@@ -192,7 +194,7 @@ export class Shore {
             const step = gate === 1 ? u : gate === -1 ? -u : gate === 2 ? v : -v
             return step === 1
           }))
-      const near = Math.hypot(u, v) < 1.8
+      const near = Math.hypot(u - tour.window.u, v - tour.window.v) < 1.8
       const roof = Number(rank % 3n) * 0.38 + 1.12
       base.makeTranslation(x, 0, z)
       part(
@@ -204,7 +206,7 @@ export class Shore {
         1,
         roof,
       )
-      const start = (u + 2 + (v + 2) * 5) * 4
+      const start = siteIndex(tile, tour) * 4
       for (const gate of gates) passages[start + GATES.indexOf(gate)] = 1
       for (let k = 0; k < 8; k++) {
         const angle = OCTANT * k
@@ -234,7 +236,9 @@ export class Shore {
         }
         if (!open) continue
         // Only this half of each causeway belongs to this pavilion.
-        const d = INTERVAL * 0.5 - APOTHEM
+        const d =
+          (tile.hubGate && doorWall[tile.hubGate] === k ? 2 * INTERVAL - HUB_RADIUS : INTERVAL * 0.5) -
+          APOTHEM
         for (const side of [-1, 1]) {
           part(this.beam, '#614831', side * 1.28, 0, -APOTHEM - d * 0.5, 0.068, 0.073, d)
           part(this.beam, '#c9ae7b', side * 1.28, 0.039, -APOTHEM - d * 0.5, 0.022, 0.009, d)

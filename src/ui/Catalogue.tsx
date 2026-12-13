@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, Bookmark, ChevronDown, Compass, Search, X } from 'lucide-react'
-import { adjacent, getExhibition, roomAddress, walkOrder } from '../../shared/rooms'
+import { adjacent, getExhibition, roomAddress } from '../../shared/rooms'
 import { accession, prettyDate, type Exhibition, type Visit } from '../../shared/museum'
 import { pairedEntry } from '../../shared/register'
 import { useMuseum } from '../state'
@@ -148,7 +148,7 @@ export function Exhibitions() {
 
 export function Edition({ entry }: { entry: Exhibition }) {
   const { catalog, today } = useMuseum()
-  const next = adjacent(walkOrder(catalog), entry.id, 1)!
+  const next = adjacent(catalog, entry.id, 1)!
   return (
     <main className="page edition">
       <Link className="text-link back-link" to="/exhibitions">

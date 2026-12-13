@@ -2,22 +2,21 @@ import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Artifact, Exhibition, Finish } from '../../shared/museum'
-import { atGate, OPPOSITE, type Placement, type Tile, type Tour } from './labyrinth'
+import {
+  atGate,
+  HUB,
+  siteIndex,
+  WIDTH,
+  OPPOSITE,
+  type Placement,
+  type Tile,
+  type Tour,
+} from './labyrinth'
 import { VoidSky, type SkyMode } from './voidSky'
 import { Shore } from './shore'
 import { Chamber } from './chamber'
-import { AtriumLandmark } from './atrium-landmark'
-import {
-  APOTHEM,
-  INTERVAL,
-  OCTANT,
-  THRESHOLD,
-  along,
-  gatePoint,
-  nearest,
-  onAxis,
-  type Pose,
-} from './plan'
+import { Rotunda } from './atrium-landmark'
+import { APOTHEM, INTERVAL, OCTANT, span, along, gatePoint, nearest, onAxis, type Pose } from './plan'
 import { floorShader, mistUniforms, skyFragment, skyVertex, trimFragment, trimVertex } from './shaders'
 import { fabricMaterial, prepareFabric } from './silk'
 import { paintedMaterial } from './tides'
@@ -125,7 +124,7 @@ export class World {
   readonly scene = new T.Scene()
   readonly ready: Promise<void>
   private chambers = new Map<string, Chamber>()
-  private center!: Chamber
+  private center?: Chamber
   private resources = new Set<{ dispose: () => void }>()
   private jobs: Promise<void>[] = []
   private compact = matchMedia('(max-width: 900px), (pointer: coarse)').matches
@@ -136,7 +135,7 @@ export class World {
   private floor: Reflector
   private shore: Shore
   private entry = new T.Group()
-  private atrium: AtriumLandmark
+  readonly atrium: Rotunda
   private installations = new Map<string, Installation>()
   private lights?: T.Group
   outlookReady: Promise<void> = Promise.resolve()
@@ -154,32 +153,38 @@ export class World {
     this.concrete = this.texture('concrete')
     this.scene.background = this.voidSky.background
     this.sky()
+    this.atrium = this.own(new Rotunda(this.update))
     this.floor = this.pavement()
     this.shore = this.own(new Shore(this.scene, this.voidSky.uniforms))
-    this.atrium = this.own(new AtriumLandmark(this.update))
-    this.atrium.root.rotation.y = -OCTANT
+    this.atrium.root.rotation.y = OCTANT
     this.atrium.root.visible = false
     this.scene.add(this.atrium.root)
     this.vista()
     this.connect(tour)
     // Open with the central finish in place. Neighbouring floors can stream in later.
-    const floorReady = this.floors.get(tour.exhibit.id)?.ready
-    this.ready = Promise.all([...this.jobs, this.center.ready, floorReady, this.outlookReady]).then(
-      () => undefined,
-    )
+    const floorReady = this.floors.get(tour.center.key ?? tour.exhibit.id)?.ready
+    this.ready = Promise.all([
+      ...this.jobs,
+      tour.hub && this.atrium.ready,
+      this.center?.ready,
+      floorReady,
+      this.outlookReady,
+    ]).then(() => undefined)
   }
 
   get targets() {
-    return [...this.fixed, ...this.center.targets]
+    return [...this.fixed, ...(this.center?.targets ?? [])]
   }
 
   connect(tour: Tour) {
     this.connectSkies(tour)
+    this.center = undefined
     const keep = new Map<string, { tile: Tile; exhibit: Exhibition; exteriorOnly: boolean }>()
     const mounted = new Set<bigint>()
     const hang = (tile: Tile, exhibit: Exhibition, exteriorOnly = false) => {
       const near = tile === tour.center
-      const id = exhibit.id
+      if (exhibit === HUB) return
+      const id = tile.key ?? exhibit.id
       if (keep.has(id)) return
       keep.set(id, { tile, exhibit, exteriorOnly })
       mounted.add(tile.rank)
@@ -202,7 +207,7 @@ export class World {
           lowRes: !near,
           compact: this.compact,
           exteriorOnly,
-          after: near ? undefined : this.center.ready,
+          after: near ? undefined : this.center?.ready,
         })
         this.chambers.set(id, chamber)
         this.scene.add(chamber.scene)
@@ -219,6 +224,9 @@ export class World {
       const room = tour.neighbours[gate]
       if (room) hang(atGate(tour, gate)!, room, false)
     }
+    // Keep the four real entrances resident across the long rebase.
+    if (tour.window.u || tour.window.v)
+      for (const tile of tour.tiles) if (tile.hubGate && tile.exhibit) hang(tile, tile.exhibit)
     // Mount lightweight textured exterior shells for diagonal / surrounding exhibits
     // so kitty-corner pavilions across the water display their real materials.
     for (const tile of tour.tiles) {
@@ -234,21 +242,27 @@ export class World {
       this.floors.delete(id)
     }
     const uniforms = this.pavementMaterial.uniforms
+    uniforms.gridOrigin.value.set(tour.window.u, tour.window.v)
     this.shore.update(tour, uniforms.passages.value, mounted)
+    for (const id of this.floors.keys()) if (keep.get(id)?.exteriorOnly) this.floors.delete(id)
     uniforms.floorLayers.value.fill(0)
     for (const { tile, exhibit, exteriorOnly } of keep.values()) {
-      if (!exteriorOnly) this.furnishFloor(tile, exhibit)
+      if (!exteriorOnly) this.furnishFloor(tile, exhibit, tour)
     }
     this.syncFloorShader()
     this.connectInstallations(tour)
-    const origin = tour.tiles.find((tile) => tile.rank === 0n)
-    this.entry.visible = !!origin
-    this.atrium.root.visible = !!origin
-    if (origin) {
-      const position = onAxis(INTERVAL * (origin.u - 0.5), INTERVAL * origin.v)
-      this.entry.position.set(position.x, 0, position.z)
-      const atrium = onAxis(INTERVAL * (origin.u - 0.5) - 29.5, INTERVAL * origin.v)
-      this.atrium.root.position.set(atrium.x, 0, atrium.z)
+    const hub = tour.hub
+    this.entry.visible = this.atrium.root.visible = !!hub
+    uniforms.hub.value.set(1000, 1000)
+    if (hub) {
+      const u = INTERVAL * hub.u,
+        v = INTERVAL * hub.v
+      const position = onAxis(u, v)
+      uniforms.hub.value.set(u, v)
+      this.atrium.root.position.set(position.x, 0, position.z)
+      this.entry.position.copy(this.atrium.root.position)
+      const today = tour.tiles.find((tile) => tile.hubGate === 2)?.exhibit
+      if (today) this.atrium.setTitle(today.title)
     }
   }
 
@@ -291,7 +305,8 @@ export class World {
     const u = this.voidSky.uniforms
     const gate = nearest(pose)
     const distance = along(gate, pose)
-    const neighbour = distance > THRESHOLD ? tour.neighbours[gate] : undefined
+    const { start, end } = span(tour, gate)
+    const neighbour = distance > start ? tour.neighbours[gate] : undefined
     const reverse = neighbour && tour.exhibit.id > neighbour.id
     const a = reverse ? neighbour : tour.exhibit
     const b = reverse ? tour.exhibit : neighbour
@@ -304,7 +319,7 @@ export class World {
     }
     const forward = gatePoint(reverse ? OPPOSITE[gate] : gate, 1)
     u.bridgeDir.value.set(forward.x, forward.z)
-    const p = (distance - THRESHOLD) / (INTERVAL - 2 * THRESHOLD)
+    const p = (distance - start) / (end - start)
     // Round at shader precision to remove diagonal projection error at 16 m.
     u.bridgeMix.value = Math.fround(T.MathUtils.clamp(reverse ? 1 - p : p, 0, 1))
   }
@@ -436,16 +451,18 @@ export class World {
       texture.anisotropy = 4
       return texture
     }
-    u.passages.value = new Float32Array(100)
+    u.passages.value = new Float32Array(WIDTH * WIDTH * 4)
     u.floorMaps.value = array()
     u.floorNormals.value = array()
-    u.floorLayers.value = new Float32Array(25)
+    u.floorLayers.value = new Float32Array(WIDTH * WIDTH)
     u.floorRepeats.value = new Float32Array(6).fill(1)
     u.floorStrengths.value = new Float32Array(6)
     u.floorInlays.value = new Float32Array(6 * 3)
     u.floorInlays.value.set([0.81, 0.66, 0.42])
     u.slate.value = this.texture('slate')
     Object.assign(u, this.voidSky.uniforms)
+    const { basalt, basaltNormal, concrete, treeOrigin, warmth } = this.atrium.uniforms
+    Object.assign(u, { basalt, basaltNormal, concrete, treeOrigin, warmth })
     u.stone.value = this.stone
     u.radius.value = APOTHEM
     u.interval.value = INTERVAL
@@ -468,15 +485,16 @@ export class World {
   }
 
   // Keep the same layer when rebasing, even if its images are still in flight.
-  private furnishFloor(tile: Tile, exhibit: Exhibition) {
-    const { id, materials } = exhibit
+  private furnishFloor(tile: Tile, exhibit: Exhibition, tour: Tour) {
+    const { materials } = exhibit
+    const id = tile.key ?? exhibit.id
     if (!materials?.floor?.map || !materials.floor.normal) {
       this.floors.delete(id)
       return
     }
     const u = this.pavementMaterial.uniforms
     const finish = materials.floor
-    const index = tile.u + 2 + (tile.v + 2) * 5
+    const index = siteIndex(tile, tour)
     let slot = this.floors.get(id)
     if (!slot || slot.finish.map !== finish.map || slot.finish.normal !== finish.normal) {
       let layer = slot?.layer
@@ -537,9 +555,9 @@ export class World {
     // Frame the entrance causeway from open water off to the side so the
     // walkway back to the Grand Atrium stays completely unobstructed.
     this.scene.add(this.entry)
-    this.entry.rotation.y = -OCTANT
+    this.entry.rotation.y = OCTANT
     const monument = new T.Group()
-    monument.position.set(-5.8, 0, -1.8)
+    monument.position.set(-14, 0, -40)
     monument.rotation.y = 0.24
     this.entry.add(monument)
     const plinth = this.own(new T.BoxGeometry(4.76, 0.96, 1.96))

@@ -16,6 +16,7 @@ import {
   direction,
   mount,
   heading,
+  hanging,
   PAIR_SPACING,
 } from './plan'
 import {
@@ -31,7 +32,8 @@ import {
 
 type Colour = string
 type TrimKind = 'trim' | 'metal' | 'lamp'
-export type Subject = { work: number } | { gate: Gate } | { floor: true } | { wall: true }
+export type Subject =
+  { atrium: number } | { work: number } | { gate: Gate } | { floor: true } | { wall: true }
 type ChamberOptions = {
   gates: Gate[]
   concrete: T.Texture
@@ -179,6 +181,16 @@ export class Chamber {
       this.ceiling()
       exhibit.works.forEach((work, i) => this.hang(work, i))
       for (const gate of options.gates) this.opening(gate)
+      // A terminal pavilion has seven solid walls, but only six paintings.
+      if (options.gates.length === 1) {
+        const hung = hanging(options.gates)
+        for (let i = 0; i < 8; i++) {
+          if (doorWall[options.gates[0]] === i || hung.some((frame) => frame.wall === i)) continue
+          const wall = wallGroup(i * OCTANT)
+          this.scene.add(wall)
+          this.plaster(wall, new T.Vector4())
+        }
+      }
     }
     // Coalesce all the frames, mouldings and brass details by finish and shading role.
     for (const [key, buffers] of this.trim) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ArrowRight, Check, Link2, Map as MapIcon, Scan } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { prettyDate } from '../../shared/museum'
-import { DELTA, type Gate, type Tour } from '../museum/labyrinth'
+import { DELTA, HUB, type Gate, type Tour } from '../museum/labyrinth'
 import {
   APOTHEM,
   OCTANT,
@@ -63,7 +63,7 @@ function Pavilion({ gates }: { gates: Gate[] }) {
 function Atlas({ tour, scale }: { tour: Tour; scale: number }) {
   return (
     <g strokeWidth="1.3">
-      {tour.tiles.map(({ u, v, rank, gates }) => (
+      {tour.tiles.map(({ u, v, rank, gates, hubGate, exhibit }) => (
         <g
           key={rank.toString()}
           transform={'translate(' + u * scale + ' ' + v * scale + ')'}
@@ -71,10 +71,21 @@ function Atlas({ tour, scale }: { tour: Tour; scale: number }) {
         >
           {gates.map((gate) => (
             <g key={gate} transform={'rotate(' + angleFor(gate) + ')'}>
-              <path d={'M 0 -3 H ' + scale * 0.5 + 'M 0 3 H ' + scale * 0.5} />
+              <path
+                d={
+                  'M 0 -3 H ' +
+                  scale * (exhibit === HUB || gate === hubGate ? 1 : 0.5) +
+                  'M 0 3 H ' +
+                  scale * (exhibit === HUB || gate === hubGate ? 1 : 0.5)
+                }
+              />
             </g>
           ))}
-          <path d={line(15)} fill="var(--paper)" />
+          {exhibit === HUB ? (
+            <circle r="28" fill="var(--paper)" />
+          ) : (
+            <path d={line(15)} fill="var(--paper)" />
+          )}
           <circle r="9" strokeWidth=".7" fill="none" />
           {rank === tour.center.rank && <circle r="5" fill="var(--gold)" />}
         </g>
@@ -123,7 +134,7 @@ export function FloorPlan({ tour, viewpoint, focused, face, cross }: Props) {
     ') rotate(' +
     ((visitor.yaw - OCTANT) * 180) / Math.PI +
     ')'
-  const scale = 78
+  const scale = tour.center.hubGate ? 60 : 78
   return (
     <section className="floor-plan" aria-label="Floor plan">
       <div className="drawing">
@@ -195,17 +206,18 @@ export function FloorPlan({ tour, viewpoint, focused, face, cross }: Props) {
         {gates.map((gate) => {
           const title = tour.neighbours[gate]?.title || 'Entrance'
           const [u, v] = DELTA[gate]
+          const length = gate === tour.center.hubGate ? scale * 2 : scale
           return (
             <button
               key={gate}
               className={
                 'plan-cross ' +
-                (gate === tour.onward ? 'onward' : gate === tour.back ? 'back' : 'branch')
+                (gate === tour.back ? 'back' : gate === tour.onward ? 'onward' : 'branch')
               }
               aria-label={'Walk to ' + title}
               style={{
-                left: 50 + u * (wide ? scale / 4 : 39) + '%',
-                top: 50 + v * (wide ? scale / 3.08 : 40) + '%',
+                left: 50 + u * (wide ? length / 4 : 39) + '%',
+                top: 50 + v * (wide ? length / 3.08 : 40) + '%',
               }}
               onPointerEnter={() => setHint(title)}
               onPointerLeave={() => setHint('')}

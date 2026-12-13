@@ -8,6 +8,7 @@ import { Collection, Edition, Exhibitions } from './ui/Catalogue'
 import { About, Rooms } from './views/Stories'
 import { Picture } from './views/Picture'
 import { Gallery } from './views/Gallery'
+import { MuseumStage } from './views/MuseumStage'
 import { Threshold } from './views/Threshold'
 import { setSound } from './sound'
 
@@ -19,7 +20,6 @@ export function App() {
   )
   const [sound, enableSound] = useState(false)
   const [saved, setSaved] = useState(readSaved)
-  const [crossing, setCrossing] = useState(false)
   const [toast, setToast] = useState('')
   const timer = useRef<number>(undefined)
   const notify = useCallback((message: string) => {
@@ -67,7 +67,6 @@ export function App() {
     }
   }, [sound])
   useEffect(() => {
-    if (!location.pathname.startsWith('/museum/')) setCrossing(false)
     window.scrollTo(0, 0)
   }, [location.pathname])
   useEffect(() => {
@@ -103,21 +102,20 @@ export function App() {
     <MuseumContext.Provider
       value={{ ...data, theme, toggleTheme, sound, toggleSound, saved, toggleSaved, notify }}
     >
-      {!location.pathname.startsWith('/museum/') && <Header />}
-      {(location.pathname === '/' || crossing) && (
-        <Threshold crossing={crossing} onCrossing={setCrossing} />
-      )}
-      <Routes>
-        <Route path="/" element={null} />
-        <Route path="/exhibitions" element={<Exhibitions />} />
-        <Route path="/exhibitions/:id" element={<ExhibitionRoute />} />
-        <Route path="/collection" element={<Collection />} />
-        <Route path="/rooms" element={<Rooms />} />
-        <Route path="/rooms/picture" element={<Picture />} />
-        <Route path="/about" element={<About />} />
-        <Route path="/museum/:id" element={<Gallery />} />
-        <Route path="*" element={<Missing />} />
-      </Routes>
+      <MuseumStage>
+        {!location.pathname.startsWith('/museum/') && <Header />}
+        <Routes>
+          <Route path="/" element={<Threshold />} />
+          <Route path="/exhibitions" element={<Exhibitions />} />
+          <Route path="/exhibitions/:id" element={<ExhibitionRoute />} />
+          <Route path="/collection" element={<Collection />} />
+          <Route path="/rooms" element={<Rooms />} />
+          <Route path="/rooms/picture" element={<Picture />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/museum/:id" element={<Gallery />} />
+          <Route path="*" element={<Missing />} />
+        </Routes>
+      </MuseumStage>
       <Viewer />
       <div role="status" aria-live="polite" className={'toast' + (toast ? ' shown' : '')}>
         {toast}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,15 +22,15 @@ import {
   X,
 } from 'lucide-react'
 import { useMuseum } from '../state'
-import { DELTA, explore, type Gate } from '../museum/labyrinth'
-import { ENTRANCE, getExhibition, walkOrder } from '../../shared/rooms'
-import { prettyDate, isSeries, type Exhibition } from '../../shared/museum'
+import { DELTA, type Gate, type Tour } from '../museum/labyrinth'
+import { ENTRANCE } from '../../shared/rooms'
+import { prettyDate, isSeries } from '../../shared/museum'
 import { Mark, SoundSwitch } from '../ui/Chrome'
 import { Art } from '../ui/Art'
 import { Sheet } from '../ui/Sheet'
 import { FloorPlan } from '../ui/FloorPlan'
 import { Camera } from '../ui/Camera'
-import type { Visitor } from '../museum/visitor'
+import { useStage } from './MuseumStage'
 import type { Subject } from '../museum/chamber'
 import './gallery.css'
 
@@ -38,11 +38,9 @@ type Panel = 'guide' | 'works' | 'rooms'
 const bearing = (yaw: number) => 'rotate(' + ((yaw * 180) / Math.PI - 45) + ')'
 
 export function Gallery() {
-  const { catalog } = useMuseum()
-  const { id } = useParams()
-  const exhibit = useMemo(() => getExhibition(catalog, id), [catalog, id])
-  return exhibit ? (
-    <Walk exhibit={exhibit} />
+  const { tour } = useStage()
+  return tour ? (
+    <Walk tour={tour} />
   ) : (
     <main className="loading">
       <Link to="/exhibitions">Return to exhibitions</Link>
@@ -50,31 +48,21 @@ export function Gallery() {
   )
 }
 
-function Walk({ exhibit }: { exhibit: Exhibition }) {
-  const { catalog: chronology, today } = useMuseum()
-  const catalog = useMemo(() => walkOrder(chronology), [chronology])
+function Walk({ tour }: { tour: Tour }) {
+  const { exhibit } = tour
+  const { catalog, today } = useMuseum()
   const navigate = useNavigate()
   const { state } = useLocation()
-  const entrance = useRef(Boolean(state?.entry))
-  const initialWork = useRef<number | undefined>(undefined)
-  initialWork.current = state?.face
-  const currentId = useRef<string>(undefined)
   const lastSeen = useRef<{ id: string; index: number } | undefined>(undefined)
   const [search, setSearch] = useSearchParams()
-  const skyMode = search.get('sky') === 'light' ? 'light' : 'dark'
+  const { canvas, visitor, ready, failed, mouseMode, controls, skyMode } = useStage()
   const skyQuery = skyMode === 'light' ? '?sky=light' : ''
   const toggleSky = useCallback(() => {
     const params = new URLSearchParams(search)
     params.set('sky', skyMode === 'dark' ? 'light' : 'dark')
     setSearch(params, { replace: true, state })
   }, [search, setSearch, skyMode, state])
-  const initialBridge = useRef(search.get('view') === 'bridge')
-  initialBridge.current = search.get('view') === 'bridge'
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const visitor = useRef<Visitor>(undefined)
-  const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [teaching, setTeaching] = useState(true)
+  const [teaching, setTeaching] = useState(search.get('view') !== 'bridge')
   const [focused, setFocused] = useState<number | null>(null)
   const [hover, setHover] = useState<Subject | null>(null)
   const [facing, setFacing] = useState<Gate>()
@@ -83,7 +71,6 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [visibleRooms, setVisibleRooms] = useState(12)
   const [camera, setCamera] = useState(false)
-  const [mouseMode, setMouseMode] = useState(false)
   const mouseModeRef = useRef(mouseMode)
   mouseModeRef.current = mouseMode
   const supportsMouseMode =
@@ -91,105 +78,43 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
     typeof HTMLCanvasElement.prototype.requestPointerLock === 'function' &&
     typeof document !== 'undefined' &&
     typeof document.exitPointerLock === 'function'
-  const composing = useRef(false)
-  composing.current = camera
-  const tour = useMemo(() => explore(exhibit, catalog), [catalog, exhibit])
   const paused = !!panel || !!search.get('work')
-  const pausedRef = useRef(paused)
-  pausedRef.current = paused
-  const actions = useRef({
-    inspect: (_index: number) => {},
-    gate: (_side: Gate) => {},
-  })
   const inspect = (index: number) => {
     visitor.current?.suspendMouseForViewer()
     const params = new URLSearchParams(search)
     params.set('work', exhibit.id + '.' + (index + 1))
-    setSearch(params, { state: { fromArt: true } })
+    setSearch(params, { state: { ...state, fromArt: true } })
   }
-  actions.current = {
-    inspect,
-    gate: (side) => {
-      const destination = tour.neighbours[side]
-      navigate(destination ? '/museum/' + destination.id + skyQuery : '/?explore=1')
-    },
-  }
-  useEffect(() => {
-    let ignore = false
+  useLayoutEffect(() => {
     document.title = exhibit.title + ' — Walk · Hypereal'
-    if (!visitor.current) setReady(false)
-    if (currentId.current !== exhibit.id) {
-      setPanel(null)
-      setHover(null)
-      setFacing(undefined)
-      direction.current = undefined
+    setPanel(null)
+    setHover(null)
+    setFacing(undefined)
+    direction.current = undefined
+  }, [exhibit.id])
+  useLayoutEffect(() => {
+    controls.current = {
+      composing: () => camera,
+      focus: setFocused,
+      hover: setHover,
+      inspect,
+      orient: (yaw, gate) => {
+        needle.current?.setAttribute('transform', bearing(yaw))
+        if (direction.current === gate) return
+        direction.current = gate
+        setFacing(gate)
+      },
     }
-    import('../museum/visitor')
-      .then(({ Visitor }) => {
-        if (ignore || !canvas.current) return
-        if (visitor.current) visitor.current.replace(tour)
-        else {
-          visitor.current = new Visitor(
-            canvas.current,
-            tour,
-            {
-              ready: () => setReady(true),
-              composing: () => composing.current,
-              focus: setFocused,
-              hover: setHover,
-              mouseMode: setMouseMode,
-              orient: (yaw, gate) => {
-                needle.current?.setAttribute('transform', bearing(yaw))
-                if (direction.current === gate) return
-                direction.current = gate
-                setFacing(gate)
-              },
-              lost: () => {
-                setPanel(null)
-                setCamera(false)
-                setMouseMode(false)
-                setFailed(true)
-              },
-              inspect: (index) => actions.current.inspect(index),
-              gate: (side) => actions.current.gate(side),
-            },
-            entrance.current,
-          )
-          visitor.current.setSkyMode(skyMode, true)
-        }
-        const initial = initialWork.current
-        if (!currentId.current && initialBridge.current) {
-          visitor.current.overlook(true)
-          setTeaching(false)
-        } else if (
-          currentId.current !== exhibit.id &&
-          typeof initial === 'number' &&
-          Number.isInteger(initial) &&
-          exhibit.works[initial]
-        )
-          visitor.current.focus(initial, true)
-        currentId.current = exhibit.id
-        visitor.current.setPaused(pausedRef.current)
-      })
-      .catch((error) => {
-        console.warn('Could not open the WebGL gallery', error)
-        if (!ignore) setFailed(true)
-      })
     return () => {
-      ignore = true
+      controls.current = {}
     }
-  }, [tour, exhibit])
-  useEffect(
-    () => () => {
-      visitor.current?.dispose()
-      visitor.current = undefined
-      currentId.current = undefined
-    },
-    [],
-  )
+  })
   useEffect(() => {
-    visitor.current?.setSkyMode(skyMode)
-  }, [skyMode])
+    if (failed) {
+      setCamera(false)
+      setPanel(null)
+    }
+  }, [failed])
   useEffect(() => {
     visitor.current?.setPaused(paused)
     if (!paused) visitor.current?.resumeMouseMode()
@@ -266,12 +191,13 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
         focused !== null &&
         (document.activeElement === canvas.current || document.activeElement === document.body)
       )
-        actions.current.inspect(focused)
+        inspect(focused)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [paused, ready, focused, focus, navigate, camera, failed, supportsMouseMode, toggleSky])
   const work = focused !== null ? exhibit.works[focused] : undefined
+  const terminal = tour.onward === tour.back
   const passage =
     facing && !work && !teaching ? tour.neighbours[facing]?.title || 'Return to entrance' : undefined
   const label =
@@ -288,11 +214,6 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
       onPointerDownCapture={() => setTeaching(false)}
       onKeyDownCapture={() => setTeaching(false)}
     >
-      <canvas
-        ref={canvas}
-        tabIndex={0}
-        aria-label="3D museum. Drag to look around, tap the floor to walk or use W A S D. Press 1 to 6 to face a work."
-      />
       {!ready && !failed && (
         <div className="loading" role="status">
           <Mark size={55} />
@@ -307,7 +228,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
           <Link className="room-title" to={'/exhibitions/' + exhibit.id}>
             <span className="eyebrow">
               {exhibit.id === ENTRANCE
-                ? 'Entrance gallery'
+                ? 'Opening gallery'
                 : exhibit.id === today
                   ? 'On view today'
                   : prettyDate(exhibit.id)}
@@ -487,9 +408,16 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
                 <button
                   className="text-link onward"
                   onClick={() => visitor.current?.exit(facing ?? tour.onward)}
-                  aria-label={passage ? 'Cross to ' + passage : 'Next room'}
+                  aria-label={
+                    passage
+                      ? 'Cross to ' + passage
+                      : terminal
+                        ? 'Return to ' + tour.neighbours[tour.back]?.title
+                        : 'Next room'
+                  }
                 >
-                  <span>{passage ? 'Cross bridge' : 'Next room'}</span> <ArrowRight size={20} />
+                  <span>{passage ? 'Cross bridge' : terminal ? 'Return' : 'Next room'}</span>{' '}
+                  <ArrowRight size={20} />
                 </button>
               )}
             </footer>
@@ -622,7 +550,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
                 <div>
                   <span className="eyebrow">
                     {entry.id === ENTRANCE
-                      ? 'Entrance gallery'
+                      ? 'Opening gallery'
                       : entry.id === today
                         ? 'On view today'
                         : prettyDate(entry.id, 'short')}
@@ -650,6 +578,7 @@ function Walk({ exhibit }: { exhibit: Exhibition }) {
 
 function Joystick({ steer }: { steer: (x: number, y: number) => void }) {
   const pad = useRef<HTMLDivElement>(null)
+  useEffect(() => () => steer(0, 0), [steer])
   function move(e: PointerEvent<HTMLDivElement>) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     const { x, y, width, height } = e.currentTarget.getBoundingClientRect()
